@@ -1,10 +1,11 @@
 import { computeBalances } from './balances';
-import { formatMoney, sum } from './money';
+import { debtDueInMonth, debtStatus, rentArrears } from './finance';
+import { currencyUnit, formatMoney, sum } from './money';
 import {
   averageOfPrevious,
   categoryTotal,
   daysInMonth,
-  expensesInMonth,
+  spendingInMonth,
   monthOf,
   summarizeMonth,
   todayISO,
@@ -41,6 +42,20 @@ export const DEFAULT_INSIGHT_OPTIONS: InsightOptions = {
   minRelevantCents: 2000,
 };
 
+/** Escala aproximada de cada moneda respecto al euro, solo para ajustar umbrales. */
+const CURRENCY_SCALE: Record<string, number> = {
+  PYG: 10000, ARS: 1000, CLP: 1000, COP: 5000, UYU: 50, MXN: 20, BRL: 5, PEN: 4, BOB: 8, USD: 1, EUR: 1, GBP: 1,
+};
+
+export function defaultInsightOptions(currency: string): InsightOptions {
+  const k = CURRENCY_SCALE[currency] ?? 1;
+  return {
+    ...DEFAULT_INSIGHT_OPTIONS,
+    smallExpenseCents: DEFAULT_INSIGHT_OPTIONS.smallExpenseCents * k,
+    minRelevantCents: DEFAULT_INSIGHT_OPTIONS.minRelevantCents * k,
+  };
+}
+
 const SEVERITY_ORDER: Record<Severity, number> = { alta: 0, media: 1, info: 2 };
 
 /**
@@ -51,13 +66,17 @@ export function generateInsights(
   group: Group,
   month: MonthKey,
   today: string = todayISO(),
-  opts: InsightOptions = DEFAULT_INSIGHT_OPTIONS,
+  opts: InsightOptions = defaultInsightOptions(group.currency),
 ): Insight[] {
   const fmt = (c: number) => formatMoney(c, group.currency);
   const out: Insight[] = [];
   const summary = summarizeMonth(group, month, today);
   const isCurrent = monthOf(today) === month;
-  const exps = expensesInMonth(group, month);
+  const exps = spendingInMonth(group, month);
+  const unit = currencyUnit(group.currency);
+  const debtCats = new Set(group.categories.filter((c) => c.kind === 'debt').map((c) => c.id));
+  // Las cuotas de deudas no son gasto "optimizable": se analizan en sus propias reglas.
+  const consumption = exps.filter((e) => !e.debtId);
   const catName = (id: string) => {
     const c = group.categories.find((x) => x.id === id);
     return c ? `${c.icon} ${c.name}` : 'Sin categoría';
@@ -91,6 +110,7 @@ export function generateInsights(
 
   // 2. Categorías que crecen respecto a la media de los 3 meses anteriores
   for (const c of summary.byCategory) {
+    if (debtCats.has(c.categoryId)) continue;
     const avg = averageOfPrevious(group, month, 3, (m) => categoryTotal(group, m, c.categoryId));
     if (avg <= 0) continue;
     const ref = isCurrent ? projectCategory(group, month, c.categoryId, today) : c.total;
@@ -107,7 +127,7 @@ export function generateInsights(
   }
 
   // 3. Gastos hormiga: muchos gastos pequeños que suman bastante
-  const small = exps.filter((e) => e.amountCents <= opts.smallExpenseCents && !e.recurring);
+  const small = consumption.filter((e) => e.amountCents <= opts.smallExpenseCents && !e.recurring);
   if (small.length >= opts.smallExpenseMinCount) {
     const total = sum(small.map((e) => e.amountCents));
     const byCat = new Map<string, number>();
@@ -168,7 +188,7 @@ export function generateInsights(
 
   // 7. Gasto más grande del mes
   if (exps.length >= 3) {
-    const top = [...exps].filter((e) => !e.recurring).sort((a, b) => b.amountCents - a.amountCents)[0];
+    const top = [...consumption].filter((e) => !e.recurring).sort((a, b) => b.amountCents - a.amountCents)[0];
     if (top && top.amountCents >= summary.total * 0.25) {
       out.push({
         id: 'top-expense',
@@ -180,13 +200,70 @@ export function generateInsights(
   }
 
   // 8. Categorías sin presupuesto con gasto relevante
-  const noBudget = summary.byCategory.filter((c) => !c.budget && c.total >= summary.total * 0.15 && c.total > 0);
+  const noBudget = summary.byCategory.filter((c) => !debtCats.has(c.categoryId) && !c.budget && c.total >= summary.total * 0.15 && c.total > 0);
   for (const c of noBudget) {
     out.push({
       id: `no-budget-${c.categoryId}`,
       severity: 'info',
       title: `${catName(c.categoryId)} no tiene presupuesto`,
-      detail: `Representa el ${pct(c.total, summary.total)} del mes. Fijar un límite (p. ej. ${fmt(roundTo(c.total * 0.9, 500))}) ayuda a controlarla.`,
+      detail: `Representa el ${pct(c.total, summary.total)} del mes. Fijar un límite (p. ej. ${fmt(roundTo(c.total * 0.9, opts.minRelevantCents / 4))}) ayuda a controlarla.`,
+    });
+  }
+
+  // 9. Alquileres atrasados
+  for (const r of group.rentals) {
+    const arrears = rentArrears(group, r, today);
+    if (arrears.length === 0) continue;
+    const owed = sum(arrears.map((a) => a.expected - a.collected));
+    out.push({
+      id: `rent-arrears-${r.id}`,
+      severity: 'alta',
+      title: `🏘️ ${r.name}: ${arrears.length} ${arrears.length === 1 ? 'mes' : 'meses'} de alquiler sin cobrar`,
+      detail: `${r.tenant || 'El inquilino'} debe ${fmt(owed)} (${arrears.map((a) => a.month).join(', ')}). Reclamad el pago y registradlo en la pestaña "Alquiler".`,
+    });
+  }
+
+  // 10. Deudas con cuotas vencidas / préstamos que no nos devuelven
+  for (const d of group.debts) {
+    const st = debtStatus(group, d, today, unit);
+    if (st.overdueInstallments === 0) continue;
+    out.push({
+      id: `debt-overdue-${d.id}`,
+      severity: d.direction === 'owe' ? 'alta' : 'media',
+      title:
+        d.direction === 'owe'
+          ? `💳 ${d.name}: ${st.overdueInstallments} cuota(s) vencida(s)`
+          : `🤝 ${d.name}: ${d.counterparty || 'el deudor'} va atrasado`,
+      detail:
+        d.direction === 'owe'
+          ? `Hay ${fmt(st.overdueCents)} vencidos con ${d.counterparty || 'el acreedor'}. Pagarlo cuanto antes evita intereses por mora.`
+          : `Debería haber devuelto ${fmt(st.overdueCents)} más a esta fecha. Quedan ${fmt(st.remainingCents)} por cobrar.`,
+    });
+  }
+
+  // 11. Peso de las deudas sobre los ingresos/gastos del mes
+  const due = debtDueInMonth(group, month, unit);
+  if (due > 0) {
+    const base = summary.incomeTotal > 0 ? summary.incomeTotal : 0;
+    const ratio = base > 0 ? due / base : 0;
+    out.push({
+      id: 'debt-burden',
+      severity: ratio > 0.4 ? 'media' : 'info',
+      title: `Cuotas de deudas del mes: ${fmt(due)}`,
+      detail:
+        base > 0
+          ? `Equivalen al ${pct(due, base)} de lo cobrado este mes. ${ratio > 0.4 ? 'Es un peso alto: si podéis, adelantad pagos a la deuda con mayor interés o renegociad el plazo.' : 'Es un nivel manejable.'}`
+          : 'Planificad este importe a principio de mes para no tener que tirar de otros fondos.',
+    });
+  }
+
+  // 12. Cuánto cubre el alquiler de los gastos
+  if (summary.rentIncome > 0 && summary.total > 0) {
+    out.push({
+      id: 'rent-coverage',
+      severity: 'info',
+      title: `El alquiler cobrado cubre el ${pct(summary.rentIncome, summary.total)} de los gastos del mes`,
+      detail: `Cobrado: ${fmt(summary.rentIncome)} · Gastos: ${fmt(summary.total)} · Balance neto: ${fmt(summary.net)}.`,
     });
   }
 
@@ -205,7 +282,7 @@ export function potentialSavings(insights: Insight[]): number {
 }
 
 function projectCategory(group: Group, month: MonthKey, categoryId: string, today: string): number {
-  const exps = expensesInMonth(group, month).filter((e) => e.categoryId === categoryId);
+  const exps = spendingInMonth(group, month).filter((e) => e.categoryId === categoryId);
   const fixed = sum(exps.filter((e) => e.recurring).map((e) => e.amountCents));
   const variable = sum(exps.filter((e) => !e.recurring).map((e) => e.amountCents));
   const days = Number(today.slice(8, 10));

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { formatMoney, parseAmount, uid } from '../domain/money';
+import { amountToInput, currencyUnit, formatMoney, parseAmount, uid } from '../domain/money';
 import { todayISO } from '../domain/monthly';
 import { computeShares, validateSplit } from '../domain/split';
 import type { Expense, Group, SplitMode } from '../domain/types';
@@ -15,7 +15,9 @@ const MODES: { id: SplitMode; label: string }[] = [
 export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: Group; initial?: Expense; defaultDate: string; onClose: () => void }) {
   const { dispatch } = useStore();
   const [description, setDescription] = useState(initial?.description ?? '');
-  const [amount, setAmount] = useState(initial ? (initial.amountCents / 100).toFixed(2) : '');
+  const cur = group.currency;
+  const unit = currencyUnit(cur);
+  const [amount, setAmount] = useState(initial ? amountToInput(initial.amountCents, cur) : '');
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? group.categories[0]?.id ?? '');
   const [paidBy, setPaidBy] = useState(initial?.paidBy ?? group.members[0]?.id ?? '');
   const [date, setDate] = useState(initial?.date ?? defaultDate);
@@ -29,22 +31,22 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
       const s = initial?.splits.find((x) => x.memberId === m.id);
       if (initial && !s) v[m.id] = null;
       else if (!s) v[m.id] = mode === 'percent' ? '' : '1';
-      else v[m.id] = initial!.splitMode === 'exact' ? (s.value / 100).toFixed(2) : String(s.value);
+      else v[m.id] = initial!.splitMode === 'exact' ? amountToInput(s.value, cur) : String(s.value);
     }
     return v;
   });
 
-  const amountCents = parseAmount(amount || '0');
+  const amountCents = parseAmount(amount || '0', cur);
   const splits = group.members
     .filter((m) => values[m.id] !== null)
     .map((m) => {
       const raw = values[m.id] ?? '';
-      const num = mode === 'exact' ? parseAmount(raw || '0') : Number(raw.replace(',', '.') || 0);
+      const num = mode === 'exact' ? parseAmount(raw || '0', cur) : Number(raw.replace(',', '.') || 0);
       return { memberId: m.id, value: mode === 'equal' ? 0 : num };
     });
   const draft = { amountCents, splitMode: mode, splits };
   const error = !description.trim() ? 'Añade una descripción.' : validateSplit(draft);
-  const preview = useMemo(() => (validateSplit(draft) ? {} : computeShares(draft)), [JSON.stringify(draft)]);
+  const preview = useMemo(() => (validateSplit(draft) ? {} : computeShares(draft, unit)), [JSON.stringify(draft)]);
 
   const changeMode = (m: SplitMode) => {
     setMode(m);
@@ -53,7 +55,7 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
     active.forEach((x, i) => {
       if (m === 'percent') next[x.id] = String(Number((Math.round((100 / active.length) * 100) / 100 + (i === 0 ? fixPct(active.length) : 0)).toFixed(2)));
       else if (m === 'shares') next[x.id] = '1';
-      else if (m === 'exact') next[x.id] = amountCents > 0 ? ((computeShares({ amountCents, splitMode: 'equal', splits: active.map((a) => ({ memberId: a.id, value: 0 })) })[x.id] ?? 0) / 100).toFixed(2) : '';
+      else if (m === 'exact') next[x.id] = amountCents > 0 ? amountToInput(computeShares({ amountCents, splitMode: 'equal', splits: active.map((a) => ({ memberId: a.id, value: 0 })) }, unit)[x.id] ?? 0, cur) : '';
     });
     setValues(next);
   };
@@ -78,14 +80,15 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal card" role="dialog" onClick={(e) => e.stopPropagation()}>
         <h2>{initial ? 'Editar gasto' : 'Nuevo gasto'}</h2>
         <label>Descripción
           <input autoFocus value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ej. Compra semanal" />
         </label>
         <div className="grid2">
           <label>Importe ({group.currency})
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" />
+            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
+            <span className="hint">{amount && Number.isFinite(amountCents) ? formatMoney(amountCents, cur) : '\u00a0'}</span>
           </label>
           <label>Fecha
             <input type="date" value={date} onChange={(e) => setDate(e.target.value || todayISO())} />
@@ -123,7 +126,7 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
                     inputMode="decimal"
                     value={values[m.id] ?? ''}
                     onChange={(e) => setValues({ ...values, [m.id]: e.target.value })}
-                    placeholder={mode === 'percent' ? '%' : mode === 'exact' ? '0,00' : 'peso'}
+                    placeholder={mode === 'percent' ? '%' : mode === 'exact' ? '0' : 'peso'}
                   />
                 )}
                 <span className="muted amount">{on && preview[m.id] !== undefined ? formatMoney(preview[m.id], group.currency) : ''}</span>

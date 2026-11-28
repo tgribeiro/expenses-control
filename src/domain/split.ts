@@ -22,8 +22,17 @@ export function distribute(total: number, ids: ID[], weights: number[]): Record<
   return out;
 }
 
-/** Cuánto le corresponde pagar a cada participante de un gasto. */
-export function computeShares(e: SplitInput): Record<ID, number> {
+/**
+ * Cuánto le corresponde a cada participante.
+ * `unit` es la unidad mínima de la moneda en céntimos (100 en guaraníes) para no
+ * generar fracciones que no existen.
+ */
+export function computeShares(e: SplitInput, unit = 1): Record<ID, number> {
+  if (unit > 1 && e.splitMode !== 'exact' && e.amountCents % unit === 0) {
+    const out = computeShares({ ...e, amountCents: e.amountCents / unit }, 1);
+    for (const k of Object.keys(out)) out[k] *= unit;
+    return out;
+  }
   if (e.splitMode === 'exact') {
     const out: Record<ID, number> = {};
     for (const s of e.splits) if (s.value > 0) out[s.memberId] = (out[s.memberId] ?? 0) + Math.round(s.value);
@@ -37,6 +46,7 @@ export function computeShares(e: SplitInput): Record<ID, number> {
 /** Devuelve un mensaje de error o null si el reparto es válido. */
 export function validateSplit(e: SplitInput): string | null {
   if (!Number.isInteger(e.amountCents) || e.amountCents <= 0) return 'El importe debe ser mayor que 0.';
+  if (e.splitMode === 'exact' && e.splits.length === 0) return 'Selecciona al menos un participante.';
   if (e.splits.length === 0) return 'Selecciona al menos un participante.';
   switch (e.splitMode) {
     case 'equal':
@@ -51,7 +61,9 @@ export function validateSplit(e: SplitInput): string | null {
       const total = sum(e.splits.map((s) => Math.round(s.value)));
       return total === e.amountCents
         ? null
-        : `Los importes suman ${(total / 100).toFixed(2)}, deben sumar ${(e.amountCents / 100).toFixed(2)}.`;
+        : `Los importes suman ${fmtPlain(total)}, deben sumar ${fmtPlain(e.amountCents)}.`;
     }
   }
 }
+
+const fmtPlain = (cents: number) => new Intl.NumberFormat('es', { maximumFractionDigits: 2 }).format(cents / 100);

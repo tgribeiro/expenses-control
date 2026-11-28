@@ -53,7 +53,7 @@ export function Expenses({ group, month }: { group: Group; month: string }) {
                 <span className="cat-icon">{c?.icon ?? '❓'}</span>
                 <div className="grow">
                   <div className="title">
-                    {e.description} {e.recurring && <span className="badge">fijo</span>}
+                    {e.description} {e.recurring && <span className="badge">fijo</span>} {e.debtId && <span className="badge">deuda</span>}
                   </div>
                   <div className="muted small-text">
                     {e.date.slice(8, 10)}/{e.date.slice(5, 7)} · pagó {name(e.paidBy)} · {e.splitMode === 'equal' ? `entre ${e.splits.length}` : 'reparto personalizado'}

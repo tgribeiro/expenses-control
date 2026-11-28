@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { CURRENCIES } from '../domain/money';
 import { demoState, useStore } from '../store';
 
 export function Onboarding({ onDone, canCancel }: { onDone: () => void; canCancel: boolean }) {
   const { state, dispatch } = useStore();
   const [name, setName] = useState('');
-  const [currency, setCurrency] = useState('EUR');
+  const [currency, setCurrency] = useState('PYG');
   const [members, setMembers] = useState(['', '']);
   const valid = name.trim() && members.filter((m) => m.trim()).length >= 1;
 
@@ -22,14 +23,14 @@ export function Onboarding({ onDone, canCancel }: { onDone: () => void; canCance
     <div className="onboarding">
       <div className="card">
         <h1>💸 Gastos Compartidos</h1>
-        <p className="muted">Registra gastos del hogar, el piso o un viaje; reparte, salda cuentas y optimiza cada mes.</p>
+        <p className="muted">Registra gastos del hogar, deudas en conjunto y cobros de alquiler; reparte, salda cuentas y optimiza cada mes.</p>
 
         <label>Nombre del grupo
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. Piso Calle Mayor" />
         </label>
         <label>Moneda
           <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-            {['EUR', 'USD', 'MXN', 'ARS', 'COP', 'CLP', 'PEN', 'UYU', 'GBP'].map((c) => <option key={c}>{c}</option>)}
+            {CURRENCIES.map((c) => <option key={c} value={c}>{c === 'PYG' ? 'PYG (guaraníes)' : c}</option>)}
           </select>
         </label>
         <fieldset>

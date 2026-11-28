@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { computeBalances, settleUp } from './balances';
 import { generateInsights, potentialSavings } from './insights';
-import { parseAmount } from './money';
+import { amountToInput, currencyUnit, formatMoney, parseAmount } from './money';
+import { addMonths, debtStatus, installmentAmount, rentArrears, rentMonth } from './finance';
+import type { Debt, Rental } from './types';
 import { shiftMonth, summarizeMonth } from './monthly';
 import { computeShares, distribute, validateSplit } from './split';
 import type { Expense, Group } from './types';
@@ -38,6 +40,9 @@ const group = (expenses: Expense[], extra: Partial<Group> = {}): Group => ({
   ],
   expenses,
   settlements: [],
+  debts: [],
+  rentals: [],
+  incomes: [],
   ...extra,
 });
 
@@ -131,5 +136,90 @@ describe('insights', () => {
     const g = group([exp({ amountCents: 20000, date: '2026-11-05' })]);
     const ins = generateInsights(g, '2026-11', '2026-11-10');
     expect(ins.map((i) => i.id)).toContain('budget-risk-food');
+  });
+});
+
+describe('guaraníes', () => {
+  it('lee importes con puntos de miles y sin decimales', () => {
+    expect(parseAmount('1.500.000', 'PYG')).toBe(150_000_000);
+    expect(parseAmount('2500000', 'PYG')).toBe(250_000_000);
+    expect(parseAmount('1.234,56', 'EUR')).toBe(123456);
+    expect(parseAmount('1.500', 'USD')).toBe(150000);
+    expect(currencyUnit('PYG')).toBe(100);
+    expect(amountToInput(150_000_000, 'PYG')).toBe('1.500.000');
+    expect(formatMoney(150_000_000, 'PYG')).toMatch(/1\.500\.000/);
+  });
+  it('no reparte fracciones de guaraní', () => {
+    const r = computeShares({ amountCents: 100_000 * 100, splitMode: 'equal', splits: eq() }, 100);
+    expect(Object.values(r).every((v) => v % 100 === 0)).toBe(true);
+    expect(r.a + r.b + r.c).toBe(10_000_000);
+  });
+});
+
+describe('deudas y préstamos', () => {
+  const loan: Debt = {
+    id: 'd1', name: 'Auto', direction: 'owe', counterparty: 'Banco', totalCents: 120_000, installments: 12,
+    firstDueDate: '2026-01-31', splitMode: 'equal', splits: eq(),
+  };
+  it('suma meses acotando el día', () => {
+    expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
+    expect(addMonths('2026-11-15', 2)).toBe('2027-01-15');
+  });
+  it('calcula cuotas pagadas, vencidas y próximo vencimiento', () => {
+    const paid = [1, 2, 3].map((k) => exp({ amountCents: 10_000, debtId: 'd1', date: `2026-0${k}-28` }));
+    const g = group(paid, { debts: [loan] });
+    const st = debtStatus(g, loan, '2026-05-10');
+    expect(installmentAmount(loan)).toBe(10_000);
+    expect(st.installmentsDone).toBe(3);
+    expect(st.overdueInstallments).toBe(1); // vencieron ene, feb, mar, abr
+    expect(st.overdueCents).toBe(10_000);
+    expect(st.nextDueDate).toBe('2026-04-30');
+    expect(st.remainingCents).toBe(90_000);
+  });
+  it('un préstamo cobrado entra como ingreso y ajusta saldos', () => {
+    const lent: Debt = { ...loan, id: 'd2', direction: 'lent', installments: 1, totalCents: 3000 };
+    const g = group([exp({ amountCents: 3000, paidBy: 'a', debtId: 'd2' })], {
+      debts: [lent],
+      incomes: [{ id: 'i', description: 'dev', amountCents: 3000, date: '2026-02-01', receivedBy: 'a', splitMode: 'equal', splits: eq(), debtId: 'd2' }],
+    });
+    expect(debtStatus(g, lent, '2026-03-01').finished).toBe(true);
+    // Ana prestó y Ana cobró todo: nadie debe nada.
+    expect(computeBalances(g)).toEqual({ a: 0, b: 0, c: 0 });
+  });
+});
+
+describe('alquiler', () => {
+  const rental: Rental = { id: 'r', name: 'Depto', tenant: 'X', rentCents: 90_000, dueDay: 5, startMonth: '2026-09', splitMode: 'equal', splits: eq() };
+  const income = (period: string, amount = 90_000, receivedBy = 'b') => ({
+    id: period, description: 'alq', amountCents: amount, date: `${period}-05`, receivedBy, splitMode: 'equal' as const, splits: eq(), rentalId: 'r', period,
+  });
+  it('detecta meses atrasados, parciales y pendientes', () => {
+    const g = group([], { rentals: [rental], incomes: [income('2026-09'), income('2026-10', 30_000)] });
+    expect(rentMonth(g, rental, '2026-09', '2026-11-03').state).toBe('cobrado');
+    expect(rentMonth(g, rental, '2026-11', '2026-11-03').state).toBe('pendiente');
+    expect(rentMonth(g, rental, '2026-08', '2026-11-03').state).toBe('fuera de contrato');
+    const arrears = rentArrears(g, rental, '2026-11-10');
+    expect(arrears.map((a) => a.month)).toEqual(['2026-10', '2026-11']);
+  });
+  it('quien cobra el alquiler debe su parte a los demás', () => {
+    const g = group([], { rentals: [rental], incomes: [income('2026-09')] });
+    expect(computeBalances(g)).toEqual({ a: 30_000, b: -60_000, c: 30_000 });
+    expect(summarizeMonth(g, '2026-09', '2026-09-30').rentIncome).toBe(90_000);
+  });
+  it('genera alertas de alquiler atrasado y cuotas vencidas', () => {
+    const loan: Debt = { id: 'd', name: 'Auto', direction: 'owe', counterparty: 'Banco', totalCents: 100_000, installments: 10, firstDueDate: '2026-10-01', splitMode: 'equal', splits: eq() };
+    const g = group([], { rentals: [rental], incomes: [income('2026-09')], debts: [loan] });
+    const ids = generateInsights(g, '2026-11', '2026-11-10').map((i) => i.id);
+    expect(ids).toContain('rent-arrears-r');
+    expect(ids).toContain('debt-overdue-d');
+  });
+});
+
+describe('préstamos dados', () => {
+  it('no cuentan como gasto del mes pero sí para los saldos', () => {
+    const lent: Debt = { id: 'L', name: 'A Luis', direction: 'lent', counterparty: 'Luis', totalCents: 9000, installments: 1, firstDueDate: '2026-12-01', splitMode: 'equal', splits: eq() };
+    const g = group([exp({ amountCents: 9000, paidBy: 'a', debtId: 'L' }), exp({ amountCents: 300 })], { debts: [lent] });
+    expect(summarizeMonth(g, '2026-11', '2026-11-30').total).toBe(300);
+    expect(computeBalances(g).a).toBe(9000 + 300 - 3000 - 100);
   });
 });

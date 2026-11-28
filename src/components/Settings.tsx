@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { formatMoney, parseAmount, uid } from '../domain/money';
+import { amountToInput, CURRENCIES, currencyUnit, formatMoney, parseAmount, uid } from '../domain/money';
 import { computeShares } from '../domain/split';
 import type { Group } from '../domain/types';
 import { isValidState, useStore } from '../store';
@@ -29,7 +29,7 @@ export function Settings({ group }: { group: Group }) {
     const rows = [...group.expenses]
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((e) => {
-        const shares = computeShares(e);
+        const shares = computeShares(e, currencyUnit(group.currency));
         return [e.date, e.description, cat(e.categoryId), (e.amountCents / 100).toFixed(2), name(e.paidBy), e.recurring ? 'si' : 'no', ...group.members.map((m) => ((shares[m.id] ?? 0) / 100).toFixed(2))];
       });
     const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -55,7 +55,9 @@ export function Settings({ group }: { group: Group }) {
             <input value={group.name} onChange={(e) => dispatch({ type: 'updateGroup', patch: { name: e.target.value } })} />
           </label>
           <label>Moneda
-            <input value={group.currency} maxLength={3} onChange={(e) => dispatch({ type: 'updateGroup', patch: { currency: e.target.value.toUpperCase() } })} />
+            <select value={group.currency} onChange={(e) => dispatch({ type: 'updateGroup', patch: { currency: e.target.value } })}>
+              {[...new Set([group.currency, ...CURRENCIES])].map((c) => <option key={c} value={c}>{c === 'PYG' ? 'PYG (guaraníes)' : c}</option>)}
+            </select>
           </label>
         </div>
       </div>
@@ -93,6 +95,7 @@ export function Settings({ group }: { group: Group }) {
                 <td><input value={c.name} onChange={(e) => dispatch({ type: 'upsertCategory', category: { ...c, name: e.target.value } })} /></td>
                 <td>
                   <BudgetInput
+                    currency={group.currency}
                     cents={c.budgetCents}
                     onChange={(v) => dispatch({ type: 'upsertCategory', category: { ...c, budgetCents: v } })}
                   />
@@ -139,8 +142,8 @@ export function Settings({ group }: { group: Group }) {
   );
 }
 
-function BudgetInput({ cents, onChange }: { cents?: number; onChange: (v?: number) => void }) {
-  const [text, setText] = useState(cents ? (cents / 100).toString() : '');
+function BudgetInput({ cents, currency, onChange }: { cents?: number; currency: string; onChange: (v?: number) => void }) {
+  const [text, setText] = useState(cents ? amountToInput(cents, currency) : '');
   return (
     <input
       className="small"
@@ -149,8 +152,9 @@ function BudgetInput({ cents, onChange }: { cents?: number; onChange: (v?: numbe
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={() => {
-        const v = parseAmount(text || '0');
+        const v = parseAmount(text || '0', currency);
         onChange(Number.isFinite(v) && v > 0 ? v : undefined);
+        if (Number.isFinite(v) && v > 0) setText(amountToInput(v, currency));
       }}
     />
   );

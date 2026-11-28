@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Balances } from './components/Balances';
+import { Debts } from './components/Debts';
+import { Rentals } from './components/Rentals';
 import { Expenses } from './components/Expenses';
 import { Insights } from './components/Insights';
 import { Onboarding } from './components/Onboarding';
@@ -11,11 +13,12 @@ import { useStore } from './store';
 const TABS = [
   { id: 'summary', label: 'Resumen', icon: '📊' },
   { id: 'expenses', label: 'Gastos', icon: '🧾' },
+  { id: 'debts', label: 'Deudas', icon: '💳' },
+  { id: 'rentals', label: 'Alquiler', icon: '🏘️' },
   { id: 'balances', label: 'Saldos', icon: '⚖️' },
   { id: 'insights', label: 'Optimizar', icon: '💡' },
-  { id: 'settings', label: 'Ajustes', icon: '⚙️' },
 ] as const;
-type Tab = (typeof TABS)[number]['id'];
+type Tab = (typeof TABS)[number]['id'] | 'settings';
 
 export default function App() {
   const { state, group, dispatch } = useStore();
@@ -28,7 +31,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">💸 Gastos Compartidos</div>
+        <div className="brand">💸 <span className="brand-text">Gastos Compartidos</span></div>
         <select
           className="group-select"
           value={group.id}
@@ -39,6 +42,7 @@ export default function App() {
           ))}
           <option value="__new">+ Nuevo grupo…</option>
         </select>
+        <button className={`icon-btn ${tab === 'settings' ? 'active' : ''}`} aria-label="Ajustes" onClick={() => setTab(tab === 'settings' ? 'summary' : 'settings')}>⚙️</button>
       </header>
 
       {tab !== 'settings' && (
@@ -55,6 +59,8 @@ export default function App() {
       <main className="content">
         {tab === 'summary' && <Summary group={group} month={month} />}
         {tab === 'expenses' && <Expenses group={group} month={month} />}
+        {tab === 'debts' && <Debts group={group} month={month} />}
+        {tab === 'rentals' && <Rentals group={group} month={month} />}
         {tab === 'balances' && <Balances group={group} month={month} />}
         {tab === 'insights' && <Insights group={group} month={month} />}
         {tab === 'settings' && <Settings group={group} />}

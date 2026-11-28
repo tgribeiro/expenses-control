@@ -8,6 +8,8 @@ Que un grupo de personas que comparten gastos (pareja, piso compartido, familia,
 2. **Saber en todo momento quién debe a quién** y saldar cuentas con el mínimo número de pagos.
 3. **Hacer seguimiento mensual**: cuánto se gasta, en qué, y cómo evoluciona respecto a meses anteriores.
 4. **Optimizar**: recibir recomendaciones concretas, explicables y cuantificadas para gastar menos.
+5. **Gestionar deudas y préstamos asumidos en conjunto** (lo que debemos y lo que nos deben), con sus cuotas.
+6. **Controlar el cobro de alquileres** de propiedades compartidas y repartir lo cobrado entre los propietarios.
 
 ## 2. Usuarios y casos de uso
 
@@ -53,7 +55,34 @@ Para el mes seleccionado:
 - Desglose **por persona**: cuánto pagó vs. cuánto le correspondía.
 - **Evolución de 6 meses**.
 
-### 3.4 Motor de optimización
+### 3.4 Deudas y préstamos en conjunto
+Dos sentidos:
+
+| Tipo | Ejemplos | Cada movimiento se registra como… |
+|---|---|---|
+| **Debemos** (`owe`) | préstamo bancario, compra en cuotas, tarjeta | **gasto** en la categoría "Deudas y préstamos", repartido según lo acordado |
+| **Nos deben** (`lent`) | dinero prestado a un familiar | la entrega es un gasto (opcional) y cada devolución un **ingreso** |
+
+Datos: total con intereses, nº de cuotas, fecha de la primera cuota (las siguientes, mensuales), reparto entre miembros (iguales, % o proporción).
+
+Estado calculado: pagado/cobrado, pendiente, cuotas cubiertas, **cuotas vencidas** (una cuota que vence hoy aún no cuenta como vencida), importe atrasado y próximo vencimiento. La cuota se redondea hacia arriba a la unidad de la moneda y la última se ajusta.
+
+El dinero **prestado** a terceros no cuenta como gasto en las estadísticas mensuales (no es consumo y se recupera), pero sí en los saldos entre miembros: si Ana puso el dinero que prestaron Ana y Bruno, Bruno le debe su mitad.
+
+### 3.5 Cobro de alquileres
+Por propiedad: inquilino, monto mensual, día de vencimiento, inicio y fin del contrato y reparto entre propietarios.
+
+- Cada cobro es un **ingreso** asociado a un **mes** (`period`), lo que permite pagos parciales y cobrar meses atrasados.
+- Estado mensual: **cobrado**, **parcial**, **pendiente** (aún no vence) o **atrasado** (venció sin cobro completo); historial de 6 meses con indicadores de color.
+- Quien recibe el dinero queda debiendo la parte de los demás en "Saldos" (el ingreso es el inverso de un gasto).
+- El resumen mensual muestra ingresos, **balance neto** (ingresos − gastos) y cuánto cubre el alquiler de los gastos.
+
+### 3.6 Moneda: guaraníes
+- Moneda por defecto **PYG**. Los guaraníes no tienen decimales y usan el punto como separador de miles: `1.500.000` se interpreta como un millón quinientos mil.
+- Los repartos se hacen en la **unidad mínima de la moneda**: 100.000 Gs. entre 3 → 33.334 + 33.333 + 33.333 (nunca fracciones de guaraní).
+- Los umbrales del optimizador se escalan por moneda (un "gasto hormiga" son ≤ 100.000 Gs., no ≤ 10).
+
+### 3.7 Motor de optimización
 Reglas independientes y **explicables** (cada recomendación dice el porqué y, cuando es posible, el ahorro estimado):
 
 | # | Regla | Disparador | Ahorro estimado |
@@ -67,10 +96,16 @@ Reglas independientes y **explicables** (cada recomendación dice el porqué y, 
 | 6 | Deudas acumuladas | saldo pendiente alto | — |
 | 7 | Gasto puntual dominante | un gasto ≥ 25 % del mes | — |
 | 8 | Categoría relevante sin presupuesto | ≥ 15 % del mes sin límite | sugiere límite = 90 % del gasto actual |
+| 9 | Alquiler atrasado | meses vencidos sin cobro completo | — |
+| 10 | Cuotas vencidas / préstamo atrasado | cuotas con vencimiento pasado sin cubrir | — |
+| 11 | Peso de las deudas | cuotas del mes vs. ingresos (aviso si > 40 %) | — |
+| 12 | Cobertura del alquiler | % de los gastos cubierto por lo cobrado | — |
+
+Las cuotas de deudas se excluyen de las reglas de consumo (crecimiento, gastos hormiga, gasto dominante), ya que tienen sus propias reglas.
 
 Las recomendaciones se ordenan por gravedad (alta / media / info) y ahorro. El **ahorro potencial total** suma las recomendaciones cuantificables sin contar dos veces la misma categoría (si una categoría supera presupuesto *y* crece, se toma el mayor de ambos).
 
-Los umbrales están centralizados en `DEFAULT_INSIGHT_OPTIONS` para poder hacerlos configurables por grupo.
+Los umbrales están centralizados en `DEFAULT_INSIGHT_OPTIONS` y se escalan por moneda con `defaultInsightOptions(currency)`.
 
 ## 4. Modelo de datos
 
@@ -79,7 +114,13 @@ Group ─┬─ Member[]        { id, name }
        ├─ Category[]      { id, name, icon, budgetCents?, essential? }
        ├─ Expense[]       { id, description, amountCents, categoryId, paidBy,
        │                    date (YYYY-MM-DD), splitMode, splits[{memberId, value}],
-       │                    recurring?, notes? }
+       │                    recurring?, notes?, debtId? }
+       ├─ Income[]        { id, description, amountCents, date, receivedBy,
+       │                    splitMode, splits, rentalId?, period?, debtId? }
+       ├─ Debt[]          { id, name, direction (owe|lent), counterparty, totalCents,
+       │                    installments, firstDueDate, splitMode, splits, notes? }
+       ├─ Rental[]        { id, name, tenant, rentCents, dueDay, startMonth,
+       │                    endMonth?, splitMode, splits, notes? }
        └─ Settlement[]    { id, from, to, amountCents, date }
 ```
 
@@ -87,6 +128,8 @@ Decisiones:
 - **Los saldos no se almacenan**, se derivan siempre de gastos + liquidaciones → no hay inconsistencias.
 - `splits[].value` se interpreta según `splitMode` (ignorado / % / peso / céntimos).
 - El mes se deriva de `date` (`YYYY-MM`), no hay entidad "mes": cualquier periodo se puede calcular a posteriori.
+- **Pagos de cuotas y cobros son gastos e ingresos normales** enlazados por `debtId`/`rentalId`: los saldos, resúmenes y exportaciones los incluyen sin lógica especial. El estado de una deuda o alquiler se deriva de esos movimientos.
+- Los datos guardados con versiones anteriores se migran al cargar (`normalizeState`).
 
 ## 5. Arquitectura
 
@@ -96,7 +139,7 @@ Decisiones:
 - Capas:
   - `src/domain/` — lógica pura y testeada (repartos, saldos, resumen mensual, optimización). Sin dependencias de UI.
   - `src/store.tsx` — estado global (`useReducer`) y persistencia.
-  - `src/components/` — vistas: Resumen, Gastos, Saldos, Optimizar, Ajustes.
+  - `src/components/` — vistas: Resumen, Gastos, Deudas, Alquiler, Saldos, Optimizar, Ajustes.
 
 ### 5.2 Evolución a multiusuario (fase 2)
 Para que cada miembro use la app desde su móvil con datos sincronizados:
@@ -118,7 +161,8 @@ Para que cada miembro use la app desde su móvil con datos sincronizados:
 
 | Fase | Contenido |
 |---|---|
-| **1 – MVP** ✅ | Grupos, miembros, categorías, 4 modos de reparto, gastos fijos, resumen mensual, proyección, presupuestos, saldos y liquidación, 8 reglas de optimización, export CSV/JSON. |
+| **1 – MVP** ✅ | Grupos, miembros, categorías, 4 modos de reparto, gastos fijos, resumen mensual, proyección, presupuestos, saldos y liquidación, reglas de optimización, export CSV/JSON. |
+| **1.1** ✅ | Deudas y préstamos en conjunto, cobro de alquileres, ingresos y balance neto, guaraníes. |
 | 2 – Colaboración | Cuentas, invitaciones, sincronización, historial de cambios ("quién editó qué"). |
 | 3 – Automatización | Importar extractos bancarios (CSV/Open Banking), categorización automática por reglas/comercio, OCR de tickets. |
 | 4 – Optimización avanzada | Metas de ahorro, detección de suscripciones duplicadas, comparador de tarifas, informe mensual automático, multi-moneda con tipos de cambio. |

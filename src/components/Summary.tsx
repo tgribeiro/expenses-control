@@ -23,6 +23,13 @@ export function Summary({ group, month }: { group: Group; month: string }) {
           tone={delta === null ? undefined : delta > 0.05 ? 'bad' : delta < -0.05 ? 'good' : undefined}
         />
         <Kpi label="Gastos fijos" value={fmt(s.recurringTotal)} sub={s.total ? `${Math.round((s.recurringTotal / s.total) * 100)}% del total` : '—'} />
+        {(s.incomeTotal > 0 || group.rentals.length > 0) && (
+          <>
+            <Kpi label="Ingresos (alquiler y cobros)" value={fmt(s.incomeTotal)} sub={s.rentIncome ? `alquiler: ${fmt(s.rentIncome)}` : 'sin cobros aún'} tone="good" />
+            <Kpi label="Balance neto" value={fmt(s.net)} sub="ingresos − gastos" tone={s.net >= 0 ? 'good' : 'bad'} />
+          </>
+        )}
+        {s.debtPayments > 0 && <Kpi label="Cuotas de deudas pagadas" value={fmt(s.debtPayments)} sub={s.total ? `${Math.round((s.debtPayments / s.total) * 100)}% del gasto` : ''} />}
       </div>
 
       <div className="card">
@@ -50,6 +57,7 @@ export function Summary({ group, month }: { group: Group; month: string }) {
 
       <div className="card">
         <h3>Por persona</h3>
+        <div className="table-wrap">
         <table className="table">
           <thead>
             <tr><th>Persona</th><th>Pagó</th><th>Le corresponde</th><th>Diferencia</th></tr>
@@ -68,6 +76,7 @@ export function Summary({ group, month }: { group: Group; month: string }) {
             })}
           </tbody>
         </table>
+        </div>
         <p className="muted small-text">"Le corresponde" es su parte real del gasto del mes según los repartos.</p>
       </div>
 
@@ -76,7 +85,7 @@ export function Summary({ group, month }: { group: Group; month: string }) {
         <div className="trend">
           {trend.map((t) => (
             <div key={t.month} className={`trend-col ${t.month === month ? 'current' : ''}`} title={`${monthLabel(t.month)}: ${fmt(t.total)}`}>
-              <span className="trend-val">{t.total ? Math.round(t.total / 100) : ''}</span>
+              <span className="trend-val">{t.total ? compact(t.total, group.currency) : ''}</span>
               <div className="trend-bar" style={{ height: `${(t.total / maxTrend) * 100}%` }} />
               <span className="trend-lbl">{monthLabel(t.month).slice(0, 3)}</span>
             </div>
@@ -86,6 +95,11 @@ export function Summary({ group, month }: { group: Group; month: string }) {
       </div>
     </section>
   );
+}
+
+/** Importe abreviado para gráficos: 12,3 M / 850 k. */
+function compact(cents: number, _currency: string): string {
+  return new Intl.NumberFormat('es', { notation: 'compact', maximumFractionDigits: 1 }).format(cents / 100);
 }
 
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'good' | 'bad' }) {

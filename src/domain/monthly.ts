@@ -1,6 +1,6 @@
-import { sum } from './money';
+import { currencyUnit, sum } from './money';
 import { computeShares } from './split';
-import type { Expense, Group, ID } from './types';
+import type { Expense, Group, ID, Income } from './types';
 
 /** 'YYYY-MM' */
 export type MonthKey = string;
@@ -32,8 +32,20 @@ export function monthLabel(month: MonthKey): string {
 export const expensesInMonth = (group: Group, month: MonthKey): Expense[] =>
   group.expenses.filter((e) => monthOf(e.date) === month);
 
+/**
+ * Gasto real del mes: excluye el dinero prestado a terceros (no es consumo, se recupera).
+ * Sigue contando para los saldos entre miembros.
+ */
+export function spendingInMonth(group: Group, month: MonthKey): Expense[] {
+  const lent = new Set(group.debts.filter((d) => d.direction === 'lent').map((d) => d.id));
+  return expensesInMonth(group, month).filter((e) => !(e.debtId && lent.has(e.debtId)));
+}
+
+export const incomesInMonth = (group: Group, month: MonthKey): Income[] =>
+  group.incomes.filter((i) => monthOf(i.date) === month);
+
 export const monthTotal = (group: Group, month: MonthKey): number =>
-  sum(expensesInMonth(group, month).map((e) => e.amountCents));
+  sum(spendingInMonth(group, month).map((e) => e.amountCents));
 
 export interface CategorySummary {
   categoryId: ID;
@@ -64,6 +76,13 @@ export interface MonthSummary {
   prevTotal: number;
   /** Media de los 3 meses anteriores con gasto. */
   avgPrev3: number;
+  /** Ingresos del mes (alquileres cobrados, devoluciones de préstamos). */
+  incomeTotal: number;
+  rentIncome: number;
+  /** Cuotas de deudas pagadas en el mes. */
+  debtPayments: number;
+  /** Ingresos − gastos. */
+  net: number;
 }
 
 /** Días transcurridos del mes respecto a `today` (mes pasado = completo, futuro = 0). */
@@ -78,17 +97,17 @@ export function averageOfPrevious(group: Group, month: MonthKey, n: number, pick
   const vals: number[] = [];
   for (let k = 1; k <= n; k++) {
     const m = shiftMonth(month, -k);
-    if (expensesInMonth(group, m).length > 0) vals.push(pick(m));
+    if (spendingInMonth(group, m).length > 0) vals.push(pick(m));
   }
   return vals.length ? Math.round(sum(vals) / vals.length) : 0;
 }
 
 export function categoryTotal(group: Group, month: MonthKey, categoryId: ID): number {
-  return sum(expensesInMonth(group, month).filter((e) => e.categoryId === categoryId).map((e) => e.amountCents));
+  return sum(spendingInMonth(group, month).filter((e) => e.categoryId === categoryId).map((e) => e.amountCents));
 }
 
 export function summarizeMonth(group: Group, month: MonthKey, today: string = todayISO()): MonthSummary {
-  const exps = expensesInMonth(group, month);
+  const exps = spendingInMonth(group, month);
   const total = sum(exps.map((e) => e.amountCents));
 
   const catMap = new Map<ID, CategorySummary>();
@@ -106,10 +125,16 @@ export function summarizeMonth(group: Group, month: MonthKey, today: string = to
     if (!memMap.has(id)) memMap.set(id, { memberId: id, paid: 0, share: 0 });
     return memMap.get(id)!;
   };
+  const unit = currencyUnit(group.currency);
   for (const e of exps) {
     mem(e.paidBy).paid += e.amountCents;
-    for (const [id, s] of Object.entries(computeShares(e))) mem(id).share += s;
+    for (const [id, s] of Object.entries(computeShares(e, unit))) mem(id).share += s;
   }
+  const incs = incomesInMonth(group, month);
+  const incomeTotal = sum(incs.map((i) => i.amountCents));
+  const rentIncome = sum(incs.filter((i) => i.rentalId).map((i) => i.amountCents));
+  const debtIds = new Set(group.debts.filter((d) => d.direction === 'owe').map((d) => d.id));
+  const debtPayments = sum(exps.filter((e) => e.debtId && debtIds.has(e.debtId)).map((e) => e.amountCents));
 
   const days = elapsedDays(month, today);
   const dim = daysInMonth(month);
@@ -132,6 +157,10 @@ export function summarizeMonth(group: Group, month: MonthKey, today: string = to
     daysElapsed: days,
     prevTotal: monthTotal(group, shiftMonth(month, -1)),
     avgPrev3: averageOfPrevious(group, month, 3, (m) => monthTotal(group, m)),
+    incomeTotal,
+    rentIncome,
+    debtPayments,
+    net: incomeTotal - total,
   };
 }
 

@@ -149,3 +149,37 @@ legend { color: var(--muted); font-size: 13px; padding: 0 4px; }
 @media (max-width: 520px) {
   .grid2 { grid-template-columns: 1fr; }
 }
+
+/* --- Deudas, alquiler y ajustes de móvil --- */
+.hint { font-size: 12px; color: var(--muted); min-height: 16px; }
+.section-title { margin: 8px 0 0; }
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.badge.muted { color: var(--muted); }
+.card.debt.overdue { border-color: var(--bad); }
+.debt-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; font-size: 14px; }
+.debt-facts div { display: flex; flex-direction: column; }
+.rent-history { display: flex; gap: 6px; margin: 12px 0; }
+.rent-chip { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); padding: 6px 0; border-radius: 8px; border: 1px solid transparent; }
+.rent-chip.current { border-color: var(--border); background: var(--bg); color: var(--text); font-weight: 600; }
+.rent-chip .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--border); }
+.rent-chip.cobrado .dot { background: var(--good); }
+.rent-chip.parcial .dot { background: var(--warn); }
+.rent-chip.atrasado .dot { background: var(--bad); }
+.rent-chip.pendiente .dot { background: var(--neutral); }
+.owner-split { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.icon-btn.active { border-color: var(--primary); }
+.topbar .group-select { flex: 1; max-width: none; }
+.tabs button { min-width: 0; font-size: 11px; padding: 6px 2px; }
+.tabs button span { font-size: 18px; }
+.transfer-list li .grow { min-width: 0; }
+@media (max-width: 520px) {
+  .brand-text { display: none; }
+  .kpi-value { font-size: 19px; }
+  .debt-facts { font-size: 13px; }
+}
+.table-wrap { overflow-x: auto; margin: 0 -4px; }
+@media (max-width: 520px) {
+  .table { font-size: 12.5px; }
+  .table th, .table td { padding: 6px 3px; white-space: nowrap; }
+}
