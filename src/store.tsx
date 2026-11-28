@@ -1,11 +1,12 @@
-import { createContext, useContext, useEffect, useReducer, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { uid } from './domain/money';
 import { monthOf, shiftMonth, todayISO } from './domain/monthly';
 import { installmentAmount } from './domain/finance';
+import type { SyncEngine } from './sync/engine';
 import { currencyUnit } from './domain/money';
-import type { AppState, Category, Debt, Expense, Group, ID, Income, Member, Rental, Settlement } from './domain/types';
+import { memberHasActivity, type AppState, type Category, type Debt, type Expense, type Group, type GroupKind, type ID, type Income, type Member, type Rental, type Settlement } from './domain/types';
 
-const STORAGE_KEY = 'gastos-compartidos:v1';
+export const STORAGE_KEY = 'gastos-compartidos:v1';
 
 export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
   { name: 'Vivienda', icon: '🏠', essential: true },
@@ -21,13 +22,14 @@ export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
 ];
 
 export type Action =
-  | { type: 'createGroup'; name: string; currency: string; members: string[] }
+  | { type: 'createGroup'; name: string; currency: string; members: string[]; kind: GroupKind }
   | { type: 'selectGroup'; id: ID }
   | { type: 'deleteGroup'; id: ID }
   | { type: 'updateGroup'; patch: Partial<Pick<Group, 'name' | 'currency'>> }
-  | { type: 'addMember'; name: string }
+  | { type: 'addMember'; name: string; id?: ID }
   | { type: 'renameMember'; id: ID; name: string }
   | { type: 'removeMember'; id: ID }
+  | { type: 'restoreMember'; id: ID }
   | { type: 'upsertCategory'; category: Category }
   | { type: 'removeCategory'; id: ID }
   | { type: 'upsertExpense'; expense: Expense }
@@ -42,6 +44,7 @@ export type Action =
   | { type: 'removeRental'; id: ID }
   | { type: 'upsertIncome'; income: Income }
   | { type: 'removeIncome'; id: ID }
+  | { type: 'importGroups'; groups: Group[] }
   | { type: 'replaceState'; state: AppState };
 
 const empty: AppState = { version: 1, groups: [], activeGroupId: null };
@@ -56,6 +59,7 @@ export function reducer(state: AppState, a: Action): AppState {
       const g: Group = {
         id: uid(),
         name: a.name,
+        kind: a.kind,
         currency: a.currency,
         members: a.members.map((name) => ({ id: uid(), name })),
         categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, id: uid() })),
@@ -76,11 +80,18 @@ export function reducer(state: AppState, a: Action): AppState {
     case 'updateGroup':
       return updateActive(state, (g) => ({ ...g, ...a.patch }));
     case 'addMember':
-      return updateActive(state, (g) => ({ ...g, members: [...g.members, { id: uid(), name: a.name }] }));
+      return updateActive(state, (g) => ({ ...g, members: [...g.members, { id: a.id ?? uid(), name: a.name }] }));
     case 'renameMember':
       return updateActive(state, (g) => ({ ...g, members: g.members.map((m) => (m.id === a.id ? { ...m, name: a.name } : m)) }));
     case 'removeMember':
-      return updateActive(state, (g) => ({ ...g, members: g.members.filter((m) => m.id !== a.id) }));
+      // Con historial se archiva (los saldos y gastos pasados siguen cuadrando); sin historial se elimina.
+      return updateActive(state, (g) =>
+        memberHasActivity(g, a.id)
+          ? { ...g, members: g.members.map((m) => (m.id === a.id ? { ...m, archived: true } : m)) }
+          : { ...g, members: g.members.filter((m) => m.id !== a.id) },
+      );
+    case 'restoreMember':
+      return updateActive(state, (g) => ({ ...g, members: g.members.map((m) => (m.id === a.id ? { ...m, archived: false } : m)) }));
     case 'upsertCategory':
       return updateActive(state, (g) => ({ ...g, categories: upsert(g.categories, a.category) }));
     case 'removeCategory':
@@ -154,6 +165,12 @@ export function reducer(state: AppState, a: Action): AppState {
       return updateActive(state, (g) => ({ ...g, incomes: upsert(g.incomes, a.income) }));
     case 'removeIncome':
       return updateActive(state, (g) => ({ ...g, incomes: g.incomes.filter((i) => i.id !== a.id) }));
+    case 'importGroups': {
+      // Añade (o reemplaza por id) sin borrar los demás espacios.
+      const incoming = normalizeState({ version: 1, groups: a.groups, activeGroupId: null }).groups;
+      const ids = new Set(incoming.map((g) => g.id));
+      return { ...state, groups: [...state.groups.filter((g) => !ids.has(g.id)), ...incoming], activeGroupId: incoming[0]?.id ?? state.activeGroupId };
+    }
     case 'replaceState':
       return normalizeState(a.state);
   }
@@ -192,9 +209,9 @@ export function isValidState(x: unknown): x is AppState {
   return !!s && s.version === 1 && Array.isArray(s.groups);
 }
 
-function load(): AppState {
+function load(key: string): AppState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (isValidState(parsed)) return normalizeState(parsed);
@@ -349,6 +366,7 @@ export function demoState(today = todayISO()): AppState {
   const g: Group = {
     id: uid(),
     name: 'Casa compartida (ejemplo)',
+    kind: 'shared',
     currency: 'PYG',
     members,
     categories,
@@ -368,16 +386,44 @@ interface Ctx {
 }
 const StoreContext = createContext<Ctx | null>(null);
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, undefined, load);
+/**
+ * Estado de la app. Con `engine` (modo servidor) cada cambio local se encola para
+ * sincronizar y los cambios remotos entran sin volver a encolarse.
+ */
+export function StoreProvider({ children, storageKey = STORAGE_KEY, engine }: { children: ReactNode; storageKey?: string; engine?: SyncEngine }) {
+  const [state, setState] = useState<AppState>(() => load(storageKey));
+  const ref = useRef(state);
+
+  const commit = useCallback((next: AppState) => {
+    ref.current = next;
+    setState(next);
+  }, []);
+
+  const dispatch = useCallback(
+    (a: Action) => {
+      const prev = ref.current;
+      const next = reducer(prev, a);
+      if (next === prev) return;
+      commit(next);
+      engine?.onLocalChange(prev, next);
+    },
+    [engine, commit],
+  );
+
+  useEffect(() => {
+    if (!engine) return;
+    return engine.attach({ get: () => ref.current, commitRemote: (fn) => commit(fn(ref.current)) });
+  }, [engine, commit]);
+
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(storageKey, JSON.stringify(state));
     } catch {
       /* ignorar */
     }
-  }, [state]);
-  const group = state.groups.find((g) => g.id === state.activeGroupId) ?? null;
+  }, [state, storageKey]);
+
+  const group = state.groups.find((g) => g.id === state.activeGroupId) ?? state.groups[0] ?? null;
   return <StoreContext.Provider value={{ state, group, dispatch }}>{children}</StoreContext.Provider>;
 }
 

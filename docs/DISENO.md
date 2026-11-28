@@ -141,21 +141,28 @@ Decisiones:
   - `src/store.tsx` — estado global (`useReducer`) y persistencia.
   - `src/components/` — vistas: Resumen, Gastos, Deudas, Alquiler, Saldos, Optimizar, Ajustes.
 
-### 5.2 Evolución a multiusuario (fase 2)
-Para que cada miembro use la app desde su móvil con datos sincronizados:
+### 5.2 Multiusuario con servidor propio ✅
+La misma app funciona en dos modos, que se detectan solos al abrirla:
+- **Local**: sin servidor (p. ej. página estática). Los datos viven en el navegador.
+- **Servidor**: si responde `api/health`, pide login y sincroniza.
 
 ```
-[PWA React] ──HTTPS──> [API (Node/Hono o Supabase)] ──> [PostgreSQL]
-                               │
-                               ├─ Auth (email mágico / Google)
-                               ├─ Invitaciones por enlace al grupo
-                               └─ Jobs: copia de fijos el día 1, resumen mensual por email/push
+[Celular: app React] ⇄ caché local + cola de cambios pendientes
+        │  HTTPS (Tailscale)
+        ▼
+[Servidor Node: HTTP + API] ──> [SQLite: users, sessions, groups, memberships, invites, entities]
 ```
 
-- La capa `domain/` se reutiliza tal cual en servidor y cliente.
-- Tablas: `groups`, `group_members (user_id nullable para miembros sin cuenta)`, `categories`, `expenses`, `expense_splits`, `settlements`, `budgets (group_id, category_id, month nullable)` para permitir presupuestos por mes.
-- Seguridad: Row Level Security por `group_id`; solo miembros del grupo leen/escriben.
-- Sincronización offline: cola de operaciones en IndexedDB y reconciliación por `updated_at`.
+- **Sin dependencias**: `node:http` + `node:sqlite` (Node ≥ 22.13). Despliegue con Docker o systemd (ver `docs/SERVIDOR.md`).
+- **Cuentas**: el primer usuario es administrador; el resto solo con **código de invitación** a un espacio compartido (7 días, un uso). Contraseñas con *scrypt*; sesiones con token (se guarda su hash). Límite de intentos de login.
+- **Espacios**: `personal` (solo su dueño; no se puede invitar) o `shared`. Cada usuario indica qué *persona* del espacio es (`memberships.member_id`), lo que define el "pagado por" por defecto.
+
+**Sincronización por entidades** (`src/sync/`):
+- Un espacio se descompone en entidades (`meta`, cada persona, categoría, gasto, ingreso, deuda, alquiler, pago). Como el estado es inmutable, el diff entre dos versiones se hace comparando referencias.
+- Cada cambio local se guarda en una **cola persistente**. Cada 20 s, al volver la conexión o al abrir la app, se suben los pendientes y se bajan los cambios con `seq` mayor que el último recibido.
+- **Conflictos**: gana el último cambio que llega al servidor, **por elemento**. Dos personas cargando gastos a la vez nunca se pisan; solo chocan si editan el mismo gasto. Un cambio remoto no sobrescribe un cambio local todavía sin subir.
+- Borrados como "lápidas" (`data = NULL`) para que lleguen a todos los dispositivos.
+- Las personas con historial no se borran: se **archivan**, para que los saldos sigan cuadrando.
 
 ## 6. Hoja de ruta
 
@@ -163,7 +170,8 @@ Para que cada miembro use la app desde su móvil con datos sincronizados:
 |---|---|
 | **1 – MVP** ✅ | Grupos, miembros, categorías, 4 modos de reparto, gastos fijos, resumen mensual, proyección, presupuestos, saldos y liquidación, reglas de optimización, export CSV/JSON. |
 | **1.1** ✅ | Deudas y préstamos en conjunto, cobro de alquileres, ingresos y balance neto, guaraníes. |
-| 2 – Colaboración | Cuentas, invitaciones, sincronización, historial de cambios ("quién editó qué"). |
+| **2 – Colaboración** ✅ | Servidor propio, cuentas, invitaciones, espacios personales y compartidos, sincronización con soporte sin conexión, personas archivables. |
+| 2.1 | Historial de cambios ("quién editó qué"), vista "Mi parte" que sume lo mío de todos los espacios, notificaciones. |
 | 3 – Automatización | Importar extractos bancarios (CSV/Open Banking), categorización automática por reglas/comercio, OCR de tickets. |
 | 4 – Optimización avanzada | Metas de ahorro, detección de suscripciones duplicadas, comparador de tarifas, informe mensual automático, multi-moneda con tipos de cambio. |
 

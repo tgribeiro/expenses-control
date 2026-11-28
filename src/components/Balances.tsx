@@ -19,7 +19,7 @@ export function Balances({ group, month }: { group: Group; month: string }) {
         <h3>Saldo acumulado</h3>
         <p className="muted small-text">Positivo: le deben dinero · Negativo: debe dinero. Incluye todos los meses y pagos registrados.</p>
         <ul className="balance-list">
-          {Object.entries(total).map(([id, v]) => (
+          {Object.entries(total).filter(([id, v]) => v !== 0 || !group.members.find((m) => m.id === id)?.archived).map(([id, v]) => (
             <li key={id}>
               <span>{name(id)}</span>
               <span className={v > 0 ? 'good' : v < 0 ? 'bad' : 'muted'}>{v > 0 ? '+' : ''}{fmt(v)}</span>

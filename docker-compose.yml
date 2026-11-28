@@ -1,0 +1,11 @@
+services:
+  gastos:
+    build: .
+    container_name: gastos-compartidos
+    restart: unless-stopped
+    # Solo accesible desde el propio servidor. Para los celulares usa Tailscale
+    # (ver docs/SERVIDOR.md). Para abrirlo a tu red local cambia a "8080:8080".
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data

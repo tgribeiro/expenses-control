@@ -5,7 +5,7 @@ import { monthLabel, monthOf, shiftMonth, todayISO } from '../domain/monthly';
 import { computeShares, validateSplit } from '../domain/split';
 import type { Group, Income, Rental } from '../domain/types';
 import { useStore } from '../store';
-import { ConfirmButton, equalSplit, MemberSelect, Modal, MoneyField, shortDate, SplitPicker, type SplitValue } from './common';
+import { ConfirmButton, useDefaultMember, equalSplit, MemberSelect, Modal, MoneyField, shortDate, SplitPicker, type SplitValue } from './common';
 
 const STATE_LABEL: Record<RentState, { text: string; tone: string }> = {
   cobrado: { text: '✓ Cobrado', tone: 'good' },
@@ -218,7 +218,7 @@ function CollectForm({ group, rental, month, onClose }: { group: Group; rental: 
   };
   const [amount, setAmount] = useState(amountToInput(pending(period), group.currency));
   const [date, setDate] = useState(today);
-  const [member, setMember] = useState(group.members[0]?.id ?? '');
+  const [member, setMember] = useState(useDefaultMember(group));
   const cents = parseAmount(amount || '', group.currency);
   const valid = Number.isFinite(cents) && cents > 0;
 

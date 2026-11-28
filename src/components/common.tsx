@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { currencyUnit, formatMoney, parseAmount } from '../domain/money';
 import { computeShares, validateSplit } from '../domain/split';
-import type { Group, Split, SplitMode } from '../domain/types';
+import { activeMembers, type Group, type Split, type SplitMode } from '../domain/types';
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
@@ -26,12 +26,25 @@ export function MoneyField({ label, value, onChange, currency, autoFocus }: { la
   );
 }
 
+/** Qué persona del grupo es el usuario actual (lo aporta la sincronización con el servidor). */
+export const MeContext = createContext<(groupId: string) => string | undefined>(() => undefined);
+
+/** Persona por defecto en formularios: yo si lo sé, si no la primera activa. */
+export function useDefaultMember(group: Group): string {
+  const memberIdFor = useContext(MeContext);
+  const mine = memberIdFor(group.id);
+  const active = activeMembers(group);
+  return active.find((m) => m.id === mine)?.id ?? active[0]?.id ?? group.members[0]?.id ?? '';
+}
+
 export function MemberSelect({ label, group, value, onChange }: { label: string; group: Group; value: string; onChange: (v: string) => void }) {
+  const members = activeMembers(group);
+  if (members.length <= 1) return null;
   return (
     <label>
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {group.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select>
     </label>
   );
@@ -48,7 +61,7 @@ export interface SplitValue {
   splits: Split[];
 }
 
-export const equalSplit = (group: Group): SplitValue => ({ splitMode: 'equal', splits: group.members.map((m) => ({ memberId: m.id, value: 0 })) });
+export const equalSplit = (group: Group): SplitValue => ({ splitMode: 'equal', splits: activeMembers(group).map((m) => ({ memberId: m.id, value: 0 })) });
 
 /** Selector de reparto para deudas y alquileres (sin importes exactos: el total cambia por cuota). */
 export function SplitPicker({ group, value, onChange, legend, exampleCents }: { group: Group; value: SplitValue; onChange: (v: SplitValue) => void; legend: string; exampleCents?: number }) {
@@ -74,6 +87,8 @@ export function SplitPicker({ group, value, onChange, legend, exampleCents }: { 
     onChange({ ...value, splits: value.splits.map((s) => (s.memberId === id ? { ...s, value: Number(v.replace(',', '.')) || 0 } : s)) });
   const err = exampleCents ? validateSplit({ amountCents: exampleCents, ...value }) : null;
   const preview = exampleCents && !err ? computeShares({ amountCents: exampleCents, ...value }, currencyUnit(group.currency)) : {};
+  const shown = group.members.filter((m) => !m.archived || included(m.id));
+  if (activeMembers(group).length <= 1) return null;
 
   return (
     <fieldset>
@@ -83,7 +98,7 @@ export function SplitPicker({ group, value, onChange, legend, exampleCents }: { 
           <button type="button" key={m.id} className={value.splitMode === m.id ? 'active' : ''} onClick={() => setMode(m.id)}>{m.label}</button>
         ))}
       </div>
-      {group.members.map((m) => (
+      {shown.map((m) => (
         <div className="split-row" key={m.id}>
           <label className="check">
             <input type="checkbox" checked={included(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />

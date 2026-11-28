@@ -3,6 +3,8 @@ export type ID = string;
 export interface Member {
   id: ID;
   name: string;
+  /** Ya no participa en gastos nuevos, pero se conserva su historial. */
+  archived?: boolean;
 }
 
 export interface Category {
@@ -113,9 +115,14 @@ export interface Settlement {
   date: string;
 }
 
+/** personal: solo yo, sin repartos · shared: varias personas. */
+export type GroupKind = 'personal' | 'shared';
+
 export interface Group {
   id: ID;
   name: string;
+  /** Ausente en datos antiguos = 'shared'. */
+  kind?: GroupKind;
   currency: string;
   members: Member[];
   categories: Category[];
@@ -130,4 +137,19 @@ export interface AppState {
   version: 1;
   groups: Group[];
   activeGroupId: ID | null;
+}
+
+export const isPersonal = (g: Group): boolean => g.kind === 'personal';
+export const activeMembers = (g: Group): Member[] => g.members.filter((m) => !m.archived);
+
+/** ¿Tiene la persona algún movimiento asociado? */
+export function memberHasActivity(g: Group, id: ID): boolean {
+  const inSplits = (splits: Split[]) => splits.some((s) => s.memberId === id);
+  return (
+    g.expenses.some((e) => e.paidBy === id || inSplits(e.splits)) ||
+    g.incomes.some((i) => i.receivedBy === id || inSplits(i.splits)) ||
+    g.settlements.some((s) => s.from === id || s.to === id) ||
+    g.debts.some((d) => inSplits(d.splits)) ||
+    g.rentals.some((r) => inSplits(r.splits))
+  );
 }

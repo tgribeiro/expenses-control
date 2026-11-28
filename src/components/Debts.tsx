@@ -5,7 +5,7 @@ import { monthLabel, todayISO } from '../domain/monthly';
 import { validateSplit } from '../domain/split';
 import type { Debt, Group } from '../domain/types';
 import { useStore } from '../store';
-import { ConfirmButton, equalSplit, MemberSelect, Modal, MoneyField, ProgressBar, shortDate, SplitPicker, type SplitValue } from './common';
+import { ConfirmButton, useDefaultMember, equalSplit, MemberSelect, Modal, MoneyField, ProgressBar, shortDate, SplitPicker, type SplitValue } from './common';
 
 export function Debts({ group, month }: { group: Group; month: string }) {
   const [editing, setEditing] = useState<Debt | 'owe' | 'lent' | null>(null);
@@ -132,7 +132,7 @@ function DebtForm({ group, initial, direction, onClose }: { group: Group; initia
   const [split, setSplit] = useState<SplitValue>(initial ? { splitMode: initial.splitMode, splits: initial.splits } : equalSplit(group));
   const [notes, setNotes] = useState(initial?.notes ?? '');
   const [registerOutflow, setRegisterOutflow] = useState(!initial && !owe);
-  const [lender, setLender] = useState(group.members[0]?.id ?? '');
+  const [lender, setLender] = useState(useDefaultMember(group));
 
   const totalCents = parseAmount(total || '', group.currency);
   const n = Math.max(1, Math.floor(Number(installments) || 0));
@@ -214,7 +214,7 @@ function PaymentForm({ group, debt, onClose }: { group: Group; debt: Debt; onClo
   const owe = debt.direction === 'owe';
   const [amount, setAmount] = useState(amountToInput(Math.min(st.installmentCents, st.remainingCents), group.currency));
   const [date, setDate] = useState(todayISO());
-  const [member, setMember] = useState(group.members[0]?.id ?? '');
+  const [member, setMember] = useState(useDefaultMember(group));
   const cents = parseAmount(amount || '', group.currency);
   const valid = Number.isFinite(cents) && cents > 0;
 

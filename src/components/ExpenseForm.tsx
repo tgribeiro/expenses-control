@@ -4,7 +4,7 @@ import { todayISO } from '../domain/monthly';
 import { computeShares, validateSplit } from '../domain/split';
 import type { Expense, Group, SplitMode } from '../domain/types';
 import { useStore } from '../store';
-import { ConfirmButton } from './common';
+import { ConfirmButton, useDefaultMember } from './common';
 
 const MODES: { id: SplitMode; label: string }[] = [
   { id: 'equal', label: 'A partes iguales' },
@@ -20,7 +20,11 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
   const unit = currencyUnit(cur);
   const [amount, setAmount] = useState(initial ? amountToInput(initial.amountCents, cur) : '');
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? group.categories[0]?.id ?? '');
-  const [paidBy, setPaidBy] = useState(initial?.paidBy ?? group.members[0]?.id ?? '');
+  const defaultMember = useDefaultMember(group);
+  // Personas que aparecen en el formulario: activas + las que ya estaban en este gasto.
+  const formMembers = group.members.filter((m) => !m.archived || initial?.paidBy === m.id || initial?.splits.some((s) => s.memberId === m.id));
+  const solo = formMembers.length <= 1;
+  const [paidBy, setPaidBy] = useState(initial?.paidBy ?? defaultMember);
   const [date, setDate] = useState(initial?.date ?? defaultDate);
   const [mode, setMode] = useState<SplitMode>(initial?.splitMode ?? 'equal');
   const [recurring, setRecurring] = useState(initial?.recurring ?? false);
@@ -28,7 +32,7 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
   // Valores de reparto por miembro (como texto para edición libre). null = no participa.
   const [values, setValues] = useState<Record<string, string | null>>(() => {
     const v: Record<string, string | null> = {};
-    for (const m of group.members) {
+    for (const m of formMembers) {
       const s = initial?.splits.find((x) => x.memberId === m.id);
       if (initial && !s) v[m.id] = null;
       else if (!s) v[m.id] = mode === 'percent' ? '' : '1';
@@ -38,7 +42,7 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
   });
 
   const amountCents = parseAmount(amount || '0', cur);
-  const splits = group.members
+  const splits = formMembers
     .filter((m) => values[m.id] !== null)
     .map((m) => {
       const raw = values[m.id] ?? '';
@@ -51,7 +55,7 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
 
   const changeMode = (m: SplitMode) => {
     setMode(m);
-    const active = group.members.filter((x) => values[x.id] !== null);
+    const active = formMembers.filter((x) => values[x.id] !== null);
     const next: Record<string, string | null> = { ...values };
     active.forEach((x, i) => {
       if (m === 'percent') next[x.id] = String(Number((Math.round((100 / active.length) * 100) / 100 + (i === 0 ? fixPct(active.length) : 0)).toFixed(2)));
@@ -99,13 +103,16 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
               {group.categories.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
             </select>
           </label>
-          <label>Pagado por
-            <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
-              {group.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </label>
+          {!solo && (
+            <label>Pagado por
+              <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
+                {formMembers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </label>
+          )}
         </div>
 
+        {!solo && (
         <fieldset>
           <legend>Reparto</legend>
           <div className="segmented">
@@ -113,7 +120,7 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
               <button key={m.id} className={mode === m.id ? 'active' : ''} onClick={() => changeMode(m.id)}>{m.label}</button>
             ))}
           </div>
-          {group.members.map((m) => {
+          {formMembers.map((m) => {
             const on = values[m.id] !== null;
             return (
               <div className="split-row" key={m.id}>
@@ -135,6 +142,7 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
             );
           })}
         </fieldset>
+        )}
 
         <label className="check">
           <input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} />

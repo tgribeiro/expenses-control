@@ -10,7 +10,11 @@ Aplicación web para controlar gastos compartidos (pareja, casa, familia, viajes
 - **Alquiler**: cobro mensual de propiedades compartidas, meses atrasados y reparto entre propietarios.
 - **Saldos** y liquidación con el mínimo número de pagos (incluye cuotas y cobros).
 - **Optimizar**: recomendaciones explicables con ahorro estimado (presupuestos, categorías que crecen, gastos hormiga, suscripciones…).
-- Exportación CSV / copia de seguridad JSON. Los datos se guardan en el navegador.
+- **Espacios personales y compartidos**: los personales no tienen repartos ni saldos.
+- **Servidor propio con sincronización**: cada persona entra con su cuenta desde su celular y registra sus gastos; acceso solo con código de invitación; funciona sin conexión y sincroniza al volver.
+- Exportación CSV / copia de seguridad JSON. Sin servidor, funciona igual guardando los datos en el navegador.
+
+**Para instalarlo en tu servidor Ubuntu, sigue [`docs/SERVIDOR.md`](docs/SERVIDOR.md).**
 
 El diseño completo (modelo de datos, algoritmos, arquitectura y hoja de ruta) está en [`docs/DISENO.md`](docs/DISENO.md).
 
@@ -18,9 +22,10 @@ El diseño completo (modelo de datos, algoritmos, arquitectura y hoja de ruta) e
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
-npm test         # tests de la lógica de dominio
-npm run build    # typecheck + build de producción en dist/
+npm run dev      # app en modo local (sin servidor): http://localhost:5173
+npm test         # tests
+npm run build    # compila la app (dist/) y el servidor (dist-server/)
+npm start        # servidor + app con sincronización: http://localhost:8080
 ```
 
 En la primera pantalla puedes pulsar **"Probar con datos de ejemplo"** para cargar una casa compartida en guaraníes con 4 meses de historial, un alquiler y dos deudas.
@@ -36,7 +41,11 @@ src/
     monthly.ts     resúmenes, proyección, tendencias
     finance.ts     deudas, préstamos y alquileres
     insights.ts    motor de optimización
+  sync/          sincronización: entidades, motor, API del cliente
   store.tsx      estado global + persistencia + datos de ejemplo
   components/    vistas (Resumen, Gastos, Deudas, Alquiler, Saldos, Optimizar, Ajustes)
+server/          servidor Node (HTTP + SQLite, sin dependencias)
+deploy/          servicio systemd
 docs/DISENO.md   documento de diseño
+docs/SERVIDOR.md instalación en Ubuntu
 ```

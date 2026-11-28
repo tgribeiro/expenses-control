@@ -3,8 +3,10 @@ import { amountToInput, CURRENCIES, currencyUnit, formatMoney, parseAmount, uid 
 import { computeShares } from '../domain/split';
 import type { Group } from '../domain/types';
 import { isValidState, useStore } from '../store';
-import type { AppState } from '../domain/types';
+import { activeMembers, isPersonal, memberHasActivity, type AppState } from '../domain/types';
 import { ConfirmButton } from './common';
+import { AccountPanel, SharePanel } from './SharePanel';
+import { useSync } from '../sync/SyncContext';
 
 export function Settings({ group }: { group: Group }) {
   const { state, dispatch } = useStore();
@@ -13,8 +15,9 @@ export function Settings({ group }: { group: Group }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [pendingImport, setPendingImport] = useState<AppState | null>(null);
   const [message, setMessage] = useState('');
+  const [pasted, setPasted] = useState('');
+  const sync = useSync();
 
-  const usedMembers = new Set(group.expenses.flatMap((e) => [e.paidBy, ...e.splits.map((s) => s.memberId)]).concat(group.settlements.flatMap((s) => [s.from, s.to])));
   const usedCats = new Set(group.expenses.map((e) => e.categoryId));
 
   const download = (filename: string, content: string, type: string) => {
@@ -53,8 +56,10 @@ export function Settings({ group }: { group: Group }) {
 
   return (
     <section className="stack">
+      {sync && !isPersonal(group) && <SharePanel group={group} />}
+
       <div className="card">
-        <h3>Grupo</h3>
+        <h3>{isPersonal(group) ? 'Espacio personal' : 'Espacio compartido'}</h3>
         <div className="grid2">
           <label>Nombre
             <input value={group.name} onChange={(e) => dispatch({ type: 'updateGroup', patch: { name: e.target.value } })} />
@@ -67,26 +72,39 @@ export function Settings({ group }: { group: Group }) {
         </div>
       </div>
 
-      <div className="card">
-        <h3>Miembros</h3>
-        {group.members.map((m) => (
-          <div className="row" key={m.id}>
-            <input className="grow" value={m.name} onChange={(e) => dispatch({ type: 'renameMember', id: m.id, name: e.target.value })} />
-            <button
-              className="link-btn"
-              disabled={usedMembers.has(m.id)}
-              title={usedMembers.has(m.id) ? 'Tiene gastos asociados' : ''}
-              onClick={() => dispatch({ type: 'removeMember', id: m.id })}
-            >
-              Quitar
-            </button>
+      {!isPersonal(group) && (
+        <div className="card">
+          <h3>Personas</h3>
+          {activeMembers(group).map((m) => (
+            <div className="row tight" key={m.id}>
+              <input className="grow" value={m.name} onChange={(e) => dispatch({ type: 'renameMember', id: m.id, name: e.target.value })} />
+              <ConfirmButton
+                className="link-btn"
+                confirmText={memberHasActivity(group, m.id) ? '¿Archivar?' : '¿Quitar?'}
+                onConfirm={() => dispatch({ type: 'removeMember', id: m.id })}
+              >
+                Quitar
+              </ConfirmButton>
+            </div>
+          ))}
+          <div className="row tight">
+            <input className="grow" placeholder="Nueva persona" value={newMember} onChange={(e) => setNewMember(e.target.value)} />
+            <button disabled={!newMember.trim()} onClick={() => { dispatch({ type: 'addMember', name: newMember.trim() }); setNewMember(''); }}>Añadir</button>
           </div>
-        ))}
-        <div className="row">
-          <input className="grow" placeholder="Nueva persona" value={newMember} onChange={(e) => setNewMember(e.target.value)} />
-          <button disabled={!newMember.trim()} onClick={() => { dispatch({ type: 'addMember', name: newMember.trim() }); setNewMember(''); }}>Añadir</button>
+          <p className="muted small-text">Si alguien ya tiene gastos, al quitarlo se archiva: deja de aparecer en los gastos nuevos pero su historial y sus saldos se conservan.</p>
+          {group.members.some((m) => m.archived) && (
+            <>
+              <div className="muted small-text">Archivadas:</div>
+              {group.members.filter((m) => m.archived).map((m) => (
+                <div className="row tight" key={m.id}>
+                  <span className="grow muted">{m.name}</span>
+                  <button className="link-btn" onClick={() => dispatch({ type: 'restoreMember', id: m.id })}>Reactivar</button>
+                </div>
+              ))}
+            </>
+          )}
         </div>
-      </div>
+      )}
 
       <div className="card">
         <h3>Categorías y presupuestos mensuales</h3>
@@ -130,7 +148,11 @@ export function Settings({ group }: { group: Group }) {
 
       <div className="card">
         <h3>Datos</h3>
-        <p className="muted small-text">Los datos se guardan en este navegador. Exporta una copia de seguridad o compártela con el grupo.</p>
+        <p className="muted small-text">
+          {sync
+            ? 'Los datos se guardan en tu servidor y se sincronizan entre los celulares. Puedes exportar una copia o importar la de la versión de prueba.'
+            : 'Los datos se guardan solo en este navegador. Exporta o copia una copia de seguridad de vez en cuando.'}
+        </p>
         <div className="row">
           <button onClick={() => download('gastos-compartidos.json', JSON.stringify(state, null, 2), 'application/json')}>Exportar copia (JSON)</button>
           <button onClick={() => fileRef.current?.click()}>Importar copia</button>
@@ -147,20 +169,48 @@ export function Settings({ group }: { group: Group }) {
           </button>
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
         </div>
+        <details>
+          <summary className="link-btn">Pegar una copia (desde otro celular o la versión de prueba)</summary>
+          <textarea id="paste-backup" rows={4} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="Pega aquí el texto copiado con “Copiar copia al portapapeles”" />
+          <button
+            disabled={!pasted.trim()}
+            onClick={() => {
+              try {
+                const parsed = JSON.parse(pasted);
+                if (!isValidState(parsed)) throw new Error();
+                setPendingImport(parsed);
+                setMessage('');
+              } catch {
+                setMessage('Ese texto no es una copia de esta app. Cópiala de nuevo completa.');
+              }
+            }}
+          >
+            Revisar copia
+          </button>
+        </details>
         {pendingImport && (
           <div className="row">
-            <span className="error grow">Importar reemplazará todos los datos actuales.</span>
+            <span className="grow small-text">
+              Se añadirán {pendingImport.groups.length} espacio(s): {pendingImport.groups.map((g) => g.name).join(', ')}. Si alguno ya existe aquí, se reemplaza.
+            </span>
             <button onClick={() => setPendingImport(null)}>Cancelar</button>
-            <button className="danger" onClick={() => { dispatch({ type: 'replaceState', state: pendingImport }); setPendingImport(null); setMessage('Datos importados.'); }}>Reemplazar</button>
+            <button className="primary" onClick={() => { dispatch({ type: 'importGroups', groups: pendingImport.groups }); setPendingImport(null); setPasted(''); setMessage('Datos importados.'); }}>Importar</button>
           </div>
         )}
         {message && <p className="muted small-text">{message}</p>}
         <div className="row">
-          <ConfirmButton confirmText={`¿Borrar "${group.name}" y todo su contenido?`} onConfirm={() => dispatch({ type: 'deleteGroup', id: group.id })}>
-            Eliminar grupo
-          </ConfirmButton>
+          {sync && sync.engine.roleFor(group.id) === 'member' ? (
+            <ConfirmButton confirmText="¿Salir? Dejarás de verlo" onConfirm={() => dispatch({ type: 'deleteGroup', id: group.id })}>
+              Salir de este espacio
+            </ConfirmButton>
+          ) : (
+            <ConfirmButton confirmText={`¿Borrar "${group.name}" para todos?`} onConfirm={() => dispatch({ type: 'deleteGroup', id: group.id })}>
+              Eliminar espacio
+            </ConfirmButton>
+          )}
         </div>
       </div>
+      {sync && <AccountPanel />}
     </section>
   );
 }

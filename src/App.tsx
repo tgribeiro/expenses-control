@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import { Balances } from './components/Balances';
+import { Modal } from './components/common';
 import { Debts } from './components/Debts';
-import { Rentals } from './components/Rentals';
 import { Expenses } from './components/Expenses';
 import { Insights } from './components/Insights';
 import { Onboarding } from './components/Onboarding';
+import { Rentals } from './components/Rentals';
 import { Settings } from './components/Settings';
 import { Summary } from './components/Summary';
+import { SyncBadge, WhoAmIBanner } from './components/SyncWidgets';
 import { monthLabel, monthOf, shiftMonth, todayISO } from './domain/monthly';
+import { isPersonal } from './domain/types';
 import { useStore } from './store';
+import { useSync } from './sync/SyncContext';
 
 const TABS = [
   { id: 'summary', label: 'Resumen', icon: '📊' },
@@ -22,11 +26,26 @@ type Tab = (typeof TABS)[number]['id'] | 'settings';
 
 export default function App() {
   const { state, group, dispatch } = useStore();
+  const sync = useSync();
   const [tab, setTab] = useState<Tab>('summary');
   const [month, setMonth] = useState(monthOf(todayISO()));
   const [creating, setCreating] = useState(false);
+  const [joining, setJoining] = useState(false);
 
-  if (!group || creating) return <Onboarding onDone={() => setCreating(false)} canCancel={!!group} />;
+  // En modo servidor, esperar la primera sincronización antes de ofrecer crear un espacio.
+  if (!group && sync && !sync.status.lastSync && sync.status.state !== 'offline' && sync.status.state !== 'error')
+    return <div className="splash">Sincronizando…</div>;
+  if (!group || creating)
+    return (
+      <>
+        <Onboarding onDone={() => setCreating(false)} canCancel={!!group} defaultName={sync?.user.displayName} onJoin={sync ? () => setJoining(true) : undefined} />
+        {joining && <JoinModal onClose={() => setJoining(false)} onJoined={() => { setJoining(false); setCreating(false); }} />}
+      </>
+    );
+
+  const personal = state.groups.filter((g) => isPersonal(g));
+  const shared = state.groups.filter((g) => !isPersonal(g));
+  const visibleTab = tab === 'balances' && isPersonal(group) ? 'summary' : tab;
 
   return (
     <div className="app">
@@ -34,18 +53,37 @@ export default function App() {
         <div className="brand">💸 <span className="brand-text">Gastos Compartidos</span></div>
         <select
           className="group-select"
+          aria-label="Espacio"
           value={group.id}
-          onChange={(e) => (e.target.value === '__new' ? setCreating(true) : dispatch({ type: 'selectGroup', id: e.target.value }))}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === '__new') setCreating(true);
+            else if (v === '__join') setJoining(true);
+            else dispatch({ type: 'selectGroup', id: v });
+          }}
         >
-          {state.groups.map((g) => (
-            <option key={g.id} value={g.id}>{g.name}</option>
-          ))}
-          <option value="__new">+ Nuevo grupo…</option>
+          {personal.length > 0 && (
+            <optgroup label="👤 Personales">
+              {personal.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </optgroup>
+          )}
+          {shared.length > 0 && (
+            <optgroup label="👥 Compartidos">
+              {shared.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </optgroup>
+          )}
+          <optgroup label="Más">
+            <option value="__new">+ Nuevo espacio…</option>
+            {sync && <option value="__join">+ Unirme con código…</option>}
+          </optgroup>
         </select>
+        {sync && <SyncBadge />}
         <button className={`icon-btn ${tab === 'settings' ? 'active' : ''}`} aria-label="Ajustes" onClick={() => setTab(tab === 'settings' ? 'summary' : 'settings')}>⚙️</button>
       </header>
 
-      {tab !== 'settings' && (
+      {sync && !isPersonal(group) && <WhoAmIBanner group={group} />}
+
+      {visibleTab !== 'settings' && (
         <div className="month-nav">
           <button className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mes anterior">‹</button>
           <strong>{monthLabel(month)}</strong>
@@ -57,23 +95,60 @@ export default function App() {
       )}
 
       <main className="content">
-        {tab === 'summary' && <Summary group={group} month={month} />}
-        {tab === 'expenses' && <Expenses group={group} month={month} />}
-        {tab === 'debts' && <Debts group={group} month={month} />}
-        {tab === 'rentals' && <Rentals group={group} month={month} />}
-        {tab === 'balances' && <Balances group={group} month={month} />}
-        {tab === 'insights' && <Insights group={group} month={month} />}
-        {tab === 'settings' && <Settings group={group} />}
+        {visibleTab === 'summary' && <Summary group={group} month={month} />}
+        {visibleTab === 'expenses' && <Expenses group={group} month={month} />}
+        {visibleTab === 'debts' && <Debts group={group} month={month} />}
+        {visibleTab === 'rentals' && <Rentals group={group} month={month} />}
+        {visibleTab === 'balances' && <Balances group={group} month={month} />}
+        {visibleTab === 'insights' && <Insights group={group} month={month} />}
+        {visibleTab === 'settings' && <Settings group={group} />}
       </main>
 
       <nav className="tabs">
-        {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
+        {TABS.filter((t) => !(t.id === 'balances' && isPersonal(group))).map((t) => (
+          <button key={t.id} className={visibleTab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
             <span>{t.icon}</span>
             {t.label}
           </button>
         ))}
       </nav>
+
+      {joining && <JoinModal onClose={() => setJoining(false)} onJoined={() => setJoining(false)} />}
     </div>
+  );
+}
+
+function JoinModal({ onClose, onJoined }: { onClose: () => void; onJoined: () => void }) {
+  const sync = useSync()!;
+  const { dispatch } = useStore();
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const join = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const c = code.trim().toUpperCase();
+      const { groupId } = await sync.api.join(c.includes('-') ? c : `${c.slice(0, 4)}-${c.slice(4)}`);
+      await sync.engine.syncNow();
+      dispatch({ type: 'selectGroup', id: groupId });
+      onJoined();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Unirme a un espacio" onClose={onClose}>
+      <label>Código de invitación
+        <input id="join-code" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX" autoCapitalize="characters" />
+      </label>
+      {error && <p className="error">{error}</p>}
+      <div className="row end">
+        <button onClick={onClose}>Cancelar</button>
+        <button className="primary" disabled={busy || code.trim().length < 8} onClick={join}>{busy ? 'Uniendo…' : 'Unirme'}</button>
+      </div>
+    </Modal>
   );
 }

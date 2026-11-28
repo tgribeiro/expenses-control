@@ -1,6 +1,6 @@
 import { formatMoney } from '../domain/money';
 import { monthLabel, monthOf, monthlyTrend, summarizeMonth, todayISO } from '../domain/monthly';
-import type { Group } from '../domain/types';
+import { isPersonal, type Group } from '../domain/types';
 
 export function Summary({ group, month }: { group: Group; month: string }) {
   const s = summarizeMonth(group, month);
@@ -55,6 +55,7 @@ export function Summary({ group, month }: { group: Group; month: string }) {
         })}
       </div>
 
+      {!isPersonal(group) && (
       <div className="card">
         <h3>Por persona</h3>
         <div className="table-wrap">
@@ -63,7 +64,7 @@ export function Summary({ group, month }: { group: Group; month: string }) {
             <tr><th>Persona</th><th>Pagó</th><th>Le corresponde</th><th>Diferencia</th></tr>
           </thead>
           <tbody>
-            {s.byMember.map((m) => {
+            {s.byMember.filter((m) => m.paid || m.share || !group.members.find((x) => x.id === m.memberId)?.archived).map((m) => {
               const diff = m.paid - m.share;
               return (
                 <tr key={m.memberId}>
@@ -79,6 +80,7 @@ export function Summary({ group, month }: { group: Group; month: string }) {
         </div>
         <p className="muted small-text">"Le corresponde" es su parte real del gasto del mes según los repartos.</p>
       </div>
+      )}
 
       <div className="card">
         <h3>Evolución (6 meses)</h3>
