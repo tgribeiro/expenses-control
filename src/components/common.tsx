@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { currencyUnit, formatMoney, parseAmount } from '../domain/money';
 import { computeShares, validateSplit } from '../domain/split';
 import type { Group, Split, SplitMode } from '../domain/types';
@@ -109,3 +109,21 @@ export function ProgressBar({ ratio, tone = 'neutral' }: { ratio: number; tone?:
 }
 
 export const shortDate = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+
+/**
+ * Botón que pide confirmación tocándolo dos veces (sin ventanas del navegador,
+ * que no funcionan en todos los entornos y son incómodas en el celular).
+ */
+export function ConfirmButton({ onConfirm, children, confirmText = '¿Seguro? Toca otra vez', className = 'danger' }: { onConfirm: () => void; children: ReactNode; confirmText?: string; className?: string }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <button type="button" className={`${className} ${armed ? 'armed' : ''}`} onClick={() => (armed ? (setArmed(false), onConfirm()) : setArmed(true))}>
+      {armed ? confirmText : children}
+    </button>
+  );
+}

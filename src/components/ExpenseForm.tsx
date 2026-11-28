@@ -4,6 +4,7 @@ import { todayISO } from '../domain/monthly';
 import { computeShares, validateSplit } from '../domain/split';
 import type { Expense, Group, SplitMode } from '../domain/types';
 import { useStore } from '../store';
+import { ConfirmButton } from './common';
 
 const MODES: { id: SplitMode; label: string }[] = [
   { id: 'equal', label: 'A partes iguales' },
@@ -146,7 +147,7 @@ export function ExpenseForm({ group, initial, defaultDate, onClose }: { group: G
         {error && amount && <p className="error">{error}</p>}
         <div className="row end">
           {initial && (
-            <button className="danger" onClick={() => { dispatch({ type: 'removeExpense', id: initial.id }); onClose(); }}>Eliminar</button>
+            <ConfirmButton onConfirm={() => { dispatch({ type: 'removeExpense', id: initial.id }); onClose(); }}>Eliminar</ConfirmButton>
           )}
           <button onClick={onClose}>Cancelar</button>
           <button className="primary" disabled={!!error} onClick={save}>Guardar</button>

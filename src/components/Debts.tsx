@@ -5,7 +5,7 @@ import { monthLabel, todayISO } from '../domain/monthly';
 import { validateSplit } from '../domain/split';
 import type { Debt, Group } from '../domain/types';
 import { useStore } from '../store';
-import { equalSplit, MemberSelect, Modal, MoneyField, ProgressBar, shortDate, SplitPicker, type SplitValue } from './common';
+import { ConfirmButton, equalSplit, MemberSelect, Modal, MoneyField, ProgressBar, shortDate, SplitPicker, type SplitValue } from './common';
 
 export function Debts({ group, month }: { group: Group; month: string }) {
   const [editing, setEditing] = useState<Debt | 'owe' | 'lent' | null>(null);
@@ -106,12 +106,9 @@ function DebtCard({ group, debt, onPay, onEdit }: { group: Group; debt: Debt; on
               <span className="muted small-text">{shortDate(m.date)}</span>
               <span className="grow">{m.kind === 'cuota' ? 'Cuota pagada' : m.kind === 'cobro' ? 'Cobro recibido' : 'Dinero prestado'} · {name(m.memberId)}</span>
               <span>{fmt(m.amountCents)}</span>
-              <button
-                className="link-btn"
-                onClick={() => confirm('¿Eliminar este movimiento?') && dispatch({ type: m.kind === 'cobro' ? 'removeIncome' : 'removeExpense', id: m.id })}
-              >
+              <ConfirmButton className="link-btn" confirmText="¿Borrar?" onConfirm={() => dispatch({ type: m.kind === 'cobro' ? 'removeIncome' : 'removeExpense', id: m.id })}>
                 ✕
-              </button>
+              </ConfirmButton>
             </li>
           ))}
         </ul>
@@ -199,9 +196,9 @@ function DebtForm({ group, initial, direction, onClose }: { group: Group; initia
       {error && total && <p className="error">{error}</p>}
       <div className="row end">
         {initial && (
-          <button className="danger" onClick={() => { if (confirm('¿Eliminar y borrar también sus pagos/cobros?')) { dispatch({ type: 'removeDebt', id: initial.id }); onClose(); } }}>
+          <ConfirmButton confirmText="¿Borrar con sus pagos?" onConfirm={() => { dispatch({ type: 'removeDebt', id: initial.id }); onClose(); }}>
             Eliminar
-          </button>
+          </ConfirmButton>
         )}
         <button onClick={onClose}>Cancelar</button>
         <button className="primary" disabled={!!error} onClick={save}>Guardar</button>

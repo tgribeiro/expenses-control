@@ -3,12 +3,16 @@ import { amountToInput, CURRENCIES, currencyUnit, formatMoney, parseAmount, uid 
 import { computeShares } from '../domain/split';
 import type { Group } from '../domain/types';
 import { isValidState, useStore } from '../store';
+import type { AppState } from '../domain/types';
+import { ConfirmButton } from './common';
 
 export function Settings({ group }: { group: Group }) {
   const { state, dispatch } = useStore();
   const [newMember, setNewMember] = useState('');
   const [newCat, setNewCat] = useState({ name: '', icon: '🏷️' });
   const fileRef = useRef<HTMLInputElement>(null);
+  const [pendingImport, setPendingImport] = useState<AppState | null>(null);
+  const [message, setMessage] = useState('');
 
   const usedMembers = new Set(group.expenses.flatMap((e) => [e.paidBy, ...e.splits.map((s) => s.memberId)]).concat(group.settlements.flatMap((s) => [s.from, s.to])));
   const usedCats = new Set(group.expenses.map((e) => e.categoryId));
@@ -40,9 +44,10 @@ export function Settings({ group }: { group: Group }) {
     try {
       const parsed = JSON.parse(await file.text());
       if (!isValidState(parsed)) throw new Error();
-      if (confirm('Esto reemplazará todos los datos actuales. ¿Continuar?')) dispatch({ type: 'replaceState', state: parsed });
+      setPendingImport(parsed);
+      setMessage('');
     } catch {
-      alert('Archivo no válido.');
+      setMessage('Ese archivo no es una copia de seguridad de esta app.');
     }
   };
 
@@ -130,12 +135,30 @@ export function Settings({ group }: { group: Group }) {
           <button onClick={() => download('gastos-compartidos.json', JSON.stringify(state, null, 2), 'application/json')}>Exportar copia (JSON)</button>
           <button onClick={() => fileRef.current?.click()}>Importar copia</button>
           <button onClick={exportCsv}>Exportar gastos (CSV)</button>
-          <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
-        </div>
-        <div className="row">
-          <button className="danger" onClick={() => confirm(`¿Eliminar el grupo "${group.name}" y todos sus gastos?`) && dispatch({ type: 'deleteGroup', id: group.id })}>
-            Eliminar grupo
+          <button
+            onClick={() =>
+              navigator.clipboard
+                ?.writeText(JSON.stringify(state))
+                .then(() => setMessage('Copia copiada. Pégala en una nota o mensaje para guardarla.'))
+                .catch(() => setMessage('No se pudo copiar en este navegador.'))
+            }
+          >
+            Copiar copia al portapapeles
           </button>
+          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+        </div>
+        {pendingImport && (
+          <div className="row">
+            <span className="error grow">Importar reemplazará todos los datos actuales.</span>
+            <button onClick={() => setPendingImport(null)}>Cancelar</button>
+            <button className="danger" onClick={() => { dispatch({ type: 'replaceState', state: pendingImport }); setPendingImport(null); setMessage('Datos importados.'); }}>Reemplazar</button>
+          </div>
+        )}
+        {message && <p className="muted small-text">{message}</p>}
+        <div className="row">
+          <ConfirmButton confirmText={`¿Borrar "${group.name}" y todo su contenido?`} onConfirm={() => dispatch({ type: 'deleteGroup', id: group.id })}>
+            Eliminar grupo
+          </ConfirmButton>
         </div>
       </div>
     </section>

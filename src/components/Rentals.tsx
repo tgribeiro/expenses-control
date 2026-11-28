@@ -5,7 +5,7 @@ import { monthLabel, monthOf, shiftMonth, todayISO } from '../domain/monthly';
 import { computeShares, validateSplit } from '../domain/split';
 import type { Group, Income, Rental } from '../domain/types';
 import { useStore } from '../store';
-import { equalSplit, MemberSelect, Modal, MoneyField, shortDate, SplitPicker, type SplitValue } from './common';
+import { ConfirmButton, equalSplit, MemberSelect, Modal, MoneyField, shortDate, SplitPicker, type SplitValue } from './common';
 
 const STATE_LABEL: Record<RentState, { text: string; tone: string }> = {
   cobrado: { text: '✓ Cobrado', tone: 'good' },
@@ -107,7 +107,7 @@ function RentalCard({ group, rental, month, onCollect, onEdit }: { group: Group;
                 <span className="muted small-text">{shortDate(p.date)}</span>
                 <span className="grow">Cobró {name(p.receivedBy)}</span>
                 <span>{fmt(p.amountCents)}</span>
-                <button className="link-btn" onClick={() => confirm('¿Eliminar este cobro?') && dispatch({ type: 'removeIncome', id: p.id })}>✕</button>
+                <ConfirmButton className="link-btn" confirmText="¿Borrar?" onConfirm={() => dispatch({ type: 'removeIncome', id: p.id })}>✕</ConfirmButton>
               </li>
             ))}
           </ul>
@@ -194,9 +194,9 @@ function RentalForm({ group, initial, onClose }: { group: Group; initial?: Renta
       {error && rent && <p className="error">{error}</p>}
       <div className="row end">
         {initial && (
-          <button className="danger" onClick={() => { if (confirm('¿Eliminar la propiedad y todos sus cobros?')) { dispatch({ type: 'removeRental', id: initial.id }); onClose(); } }}>
+          <ConfirmButton confirmText="¿Borrar con sus cobros?" onConfirm={() => { dispatch({ type: 'removeRental', id: initial.id }); onClose(); }}>
             Eliminar
-          </button>
+          </ConfirmButton>
         )}
         <button onClick={onClose}>Cancelar</button>
         <button className="primary" disabled={!!error} onClick={save}>Guardar</button>
