@@ -3,6 +3,7 @@ import { Balances } from './components/Balances';
 import { Modal } from './components/common';
 import { Debts } from './components/Debts';
 import { Expenses } from './components/Expenses';
+import { InboxButton, InboxModal, useInbox } from './components/Inbox';
 import { Insights } from './components/Insights';
 import { Onboarding } from './components/Onboarding';
 import { Rentals } from './components/Rentals';
@@ -31,6 +32,8 @@ export default function App() {
   const [month, setMonth] = useState(monthOf(todayISO()));
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const inbox = useInbox();
 
   // En modo servidor, esperar la primera sincronización antes de ofrecer crear un espacio.
   if (!group && sync && !sync.status.lastSync && sync.status.state !== 'offline' && sync.status.state !== 'error')
@@ -77,6 +80,7 @@ export default function App() {
             {sync && <option value="__join">+ Unirme con código…</option>}
           </optgroup>
         </select>
+        {sync && <InboxButton count={inbox.items.length} onClick={() => setInboxOpen(true)} />}
         {sync && <SyncBadge />}
         <button className={`icon-btn ${tab === 'settings' ? 'active' : ''}`} aria-label="Ajustes" onClick={() => setTab(tab === 'settings' ? 'summary' : 'settings')}>⚙️</button>
       </header>
@@ -101,7 +105,7 @@ export default function App() {
         {visibleTab === 'rentals' && <Rentals group={group} month={month} />}
         {visibleTab === 'balances' && <Balances group={group} month={month} />}
         {visibleTab === 'insights' && <Insights group={group} month={month} />}
-        {visibleTab === 'settings' && <Settings group={group} />}
+        {visibleTab === 'settings' && <Settings group={group} inboxHasToken={inbox.hasToken} onInboxChanged={inbox.refresh} />}
       </main>
 
       <nav className="tabs">
@@ -114,6 +118,7 @@ export default function App() {
       </nav>
 
       {joining && <JoinModal onClose={() => setJoining(false)} onJoined={() => setJoining(false)} />}
+      {inboxOpen && <InboxModal items={inbox.items} onClose={() => setInboxOpen(false)} onResolved={inbox.remove} />}
     </div>
   );
 }

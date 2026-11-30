@@ -6,9 +6,10 @@ import { isValidState, useStore } from '../store';
 import { activeMembers, isPersonal, memberHasActivity, type AppState } from '../domain/types';
 import { ConfirmButton } from './common';
 import { AccountPanel, SharePanel } from './SharePanel';
+import { AutoImportPanel } from './Inbox';
 import { useSync } from '../sync/SyncContext';
 
-export function Settings({ group }: { group: Group }) {
+export function Settings({ group, inboxHasToken = false, onInboxChanged = () => undefined }: { group: Group; inboxHasToken?: boolean; onInboxChanged?: () => void }) {
   const { state, dispatch } = useStore();
   const [newMember, setNewMember] = useState('');
   const [newCat, setNewCat] = useState({ name: '', icon: '🏷️' });
@@ -210,6 +211,7 @@ export function Settings({ group }: { group: Group }) {
           )}
         </div>
       </div>
+      {sync && <AutoImportPanel hasToken={inboxHasToken} onChanged={onInboxChanged} />}
       {sync && <AccountPanel />}
     </section>
   );

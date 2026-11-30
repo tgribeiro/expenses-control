@@ -31,7 +31,7 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(json);
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readRaw(req: IncomingMessage): Promise<string> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
@@ -39,9 +39,42 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
     if (size > MAX_BODY) throw new HttpError(413, 'Demasiados datos en una sola petición.');
     chunks.push(chunk as Buffer);
   }
-  if (!chunks.length) return {};
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
+ * Para automatizaciones del celular: acepta JSON, formulario (x-www-form-urlencoded)
+ * o parámetros en la URL, lo que sea más fácil de configurar en la app.
+ */
+async function readLoose(req: IncomingMessage, url: URL): Promise<Record<string, string>> {
+  const out: Record<string, string> = Object.fromEntries(url.searchParams);
+  const raw = (await readRaw(req)).trim();
+  if (!raw) return out;
+  const type = String(req.headers['content-type'] ?? '');
+  if (type.includes('json') || raw.startsWith('{')) {
+    try {
+      for (const [k, v] of Object.entries(JSON.parse(raw) as Record<string, unknown>)) if (v != null) out[k] = String(v);
+      return out;
+    } catch {
+      // MacroDroid arma el JSON pegando texto: si la notificación trae comillas queda inválido.
+      // Se rescatan los campos de forma tolerante; si no, se guarda el texto completo.
+      const field = (name: string, next: string) =>
+        raw.match(new RegExp(`"${name}"\\s*:\\s*"([\\s\\S]*?)"\\s*(?:,\\s*"${next}"|\\s*})`))?.[1];
+      const title = field('title', 'text');
+      const text = field('text', 'app') ?? field('text', 'title');
+      if (title !== undefined || text !== undefined) return { ...out, title: title ?? '', text: text ?? '' };
+      return { ...out, text: out.text ?? raw };
+    }
+  }
+  if (type.includes('x-www-form-urlencoded')) return { ...out, ...Object.fromEntries(new URLSearchParams(raw)) };
+  return { ...out, text: out.text ?? raw };
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = await readRaw(req);
+  if (!raw) return {};
   try {
-    const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const v = JSON.parse(raw);
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error();
     return v;
   } catch {
@@ -177,6 +210,24 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string): Pro
     return send(res, 200, { token: store.createSession(user.id), user: publicUser(user) });
   }
 
+  // Notificación de pago enviada por la automatización del celular (clave propia, no la sesión).
+  if ((p = route('POST', /^\/api\/inbox$/))) {
+    const url = new URL(req.url ?? '/', 'http://x');
+    const h = req.headers.authorization ?? '';
+    const token = h.startsWith('Bearer ') ? h.slice(7) : String(req.headers['x-token'] ?? url.searchParams.get('token') ?? '');
+    const userId = token ? store.userForInboxToken(token) : undefined;
+    if (!userId) {
+      checkRate(clientIp(req));
+      throw new HttpError(401, 'Clave de automatización no válida.');
+    }
+    const body = await readLoose(req, url);
+    const title = String(body.title ?? '').slice(0, 300).trim();
+    const text = String(body.text ?? '').slice(0, 2000).trim();
+    if (!title && !text) throw new HttpError(400, 'La notificación llegó vacía: revisa los campos title y text.');
+    const source = String(body.app ?? body.source ?? 'android').slice(0, 80);
+    return send(res, 200, { ok: true, ...store.addInbox(userId, source, title, text) });
+  }
+
   // --- a partir de aquí, todo requiere sesión ---
   const { user, token } = auth(req);
 
@@ -194,6 +245,28 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string): Pro
     const { password } = validateCredentials({ username: u.username, password: body.next });
     store.setPassword(user.id, password);
     return send(res, 200, { token: store.createSession(user.id) });
+  }
+
+  if ((p = route('GET', /^\/api\/inbox$/))) return send(res, 200, { items: store.pendingInbox(user.id), hasToken: store.hasInboxToken(user.id) });
+
+  if ((p = route('POST', /^\/api\/inbox\/token$/))) return send(res, 200, { token: store.rotateInboxToken(user.id) });
+
+  if ((p = route('DELETE', /^\/api\/inbox\/token$/))) {
+    store.revokeInboxToken(user.id);
+    return send(res, 200, { ok: true });
+  }
+
+  if ((p = route('POST', /^\/api\/inbox\/test$/))) {
+    const sample = store.addInbox(user.id, 'prueba', 'Supermercado de prueba', `Gs. ${(Math.floor(Math.random() * 90) + 10) * 1000} con Visa •••• 1234`);
+    return send(res, 200, sample);
+  }
+
+  if ((p = route('POST', /^\/api\/inbox\/([\w-]+)\/resolve$/))) {
+    const body = await readJson(req);
+    const status = body.status === 'dismissed' ? 'dismissed' : 'done';
+    const ok = store.resolveInbox(user.id, p[1], status, typeof body.groupId === 'string' ? body.groupId : null, typeof body.expenseId === 'string' ? body.expenseId : null);
+    if (!ok) throw new HttpError(404, 'Ese aviso ya no existe.');
+    return send(res, 200, { ok: true });
   }
 
   if ((p = route('POST', /^\/api\/join$/))) {

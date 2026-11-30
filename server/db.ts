@@ -67,6 +67,27 @@ export function openDb(dataDir: string): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS entities_seq ON entities (group_id, seq);
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    -- Clave para que una automatización del celular (MacroDroid) envíe notificaciones.
+    CREATE TABLE IF NOT EXISTS inbox_tokens (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL
+    );
+    -- Notificaciones de pago recibidas, pendientes de confirmar por su dueño.
+    CREATE TABLE IF NOT EXISTS inbox (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      received_at TEXT NOT NULL,
+      source TEXT NOT NULL,
+      title TEXT NOT NULL,
+      text TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      group_id TEXT,
+      expense_id TEXT,
+      resolved_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS inbox_user ON inbox (user_id, status, received_at);
   `);
   return db;
 }
@@ -257,6 +278,59 @@ export class Store {
         changes: page.map((r) => ({ col: r.col, id: r.id, data: r.data === null ? null : JSON.parse(r.data) })),
       };
     });
+  }
+
+  // ---------- bandeja de notificaciones ----------
+
+  /** Crea (o reemplaza) la clave de la automatización. Solo se muestra una vez. */
+  rotateInboxToken(userId: string): string {
+    const token = 'gw_' + randomBytes(24).toString('base64url');
+    this.db.prepare('DELETE FROM inbox_tokens WHERE user_id = ?').run(userId);
+    this.db.prepare('INSERT INTO inbox_tokens (token_hash, user_id, created_at) VALUES (?, ?, ?)').run(sha256(token), userId, now());
+    return token;
+  }
+
+  revokeInboxToken(userId: string): void {
+    this.db.prepare('DELETE FROM inbox_tokens WHERE user_id = ?').run(userId);
+  }
+
+  hasInboxToken(userId: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM inbox_tokens WHERE user_id = ?').get(userId);
+  }
+
+  userForInboxToken(token: string): string | undefined {
+    return (this.db.prepare('SELECT user_id FROM inbox_tokens WHERE token_hash = ?').get(sha256(token)) as { user_id: string } | undefined)?.user_id;
+  }
+
+  /**
+   * Guarda una notificación. Ignora la misma notificación repetida en 10 minutos
+   * (Android a veces la reenvía al actualizarse).
+   */
+  addInbox(userId: string, source: string, title: string, text: string): { id: string; duplicate: boolean } {
+    const fingerprint = sha256(`${title}\n${text}`);
+    const since = new Date(Date.now() - 10 * 60_000).toISOString();
+    const dup = this.db
+      .prepare('SELECT id FROM inbox WHERE user_id = ? AND fingerprint = ? AND received_at > ?')
+      .get(userId, fingerprint, since) as { id: string } | undefined;
+    if (dup) return { id: dup.id, duplicate: true };
+    const id = newId();
+    this.db
+      .prepare('INSERT INTO inbox (id, user_id, received_at, source, title, text, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, userId, now(), source, title, text, fingerprint);
+    return { id, duplicate: false };
+  }
+
+  pendingInbox(userId: string) {
+    return this.db
+      .prepare("SELECT id, received_at AS receivedAt, source, title, text FROM inbox WHERE user_id = ? AND status = 'pending' ORDER BY received_at DESC LIMIT 200")
+      .all(userId);
+  }
+
+  resolveInbox(userId: string, id: string, status: 'done' | 'dismissed', groupId: string | null, expenseId: string | null): boolean {
+    const r = this.db
+      .prepare('UPDATE inbox SET status = ?, group_id = ?, expense_id = ?, resolved_at = ? WHERE id = ? AND user_id = ?')
+      .run(status, groupId, expenseId, now(), id, userId);
+    return Number(r.changes) > 0;
   }
 
   backup(file: string): void {

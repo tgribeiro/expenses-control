@@ -33,6 +33,7 @@ export type Action =
   | { type: 'upsertCategory'; category: Category }
   | { type: 'removeCategory'; id: ID }
   | { type: 'upsertExpense'; expense: Expense }
+  | { type: 'addExpenseTo'; groupId: ID; expense: Expense }
   | { type: 'removeExpense'; id: ID }
   | { type: 'copyRecurring'; fromMonth: string; toMonth: string }
   | { type: 'addSettlement'; settlement: Settlement }
@@ -98,6 +99,8 @@ export function reducer(state: AppState, a: Action): AppState {
       return updateActive(state, (g) => ({ ...g, categories: g.categories.filter((c) => c.id !== a.id) }));
     case 'upsertExpense':
       return updateActive(state, (g) => ({ ...g, expenses: upsert(g.expenses, a.expense) }));
+    case 'addExpenseTo':
+      return { ...state, groups: state.groups.map((g) => (g.id === a.groupId ? { ...g, expenses: upsert(g.expenses, a.expense) } : g)) };
     case 'removeExpense':
       return updateActive(state, (g) => ({ ...g, expenses: g.expenses.filter((e) => e.id !== a.id) }));
     case 'copyRecurring':

@@ -22,6 +22,14 @@ export interface Person {
   memberId: string | null;
 }
 
+export interface InboxItem {
+  id: string;
+  receivedAt: string;
+  source: string;
+  title: string;
+  text: string;
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
@@ -82,6 +90,12 @@ export function authedApi(token: string) {
     invite: (id: string) => request<{ code: string; expiresAt: string }>('POST', `groups/${id}/invites`, token),
     people: (id: string) => request<{ people: Person[] }>('GET', `groups/${id}/people`, token),
     setMe: (id: string, memberId: string | null) => request<{ ok: true }>('POST', `groups/${id}/me`, token, { memberId }),
+    inbox: () => request<{ items: InboxItem[]; hasToken: boolean }>('GET', 'inbox', token),
+    rotateInboxToken: () => request<{ token: string }>('POST', 'inbox/token', token),
+    revokeInboxToken: () => request<{ ok: true }>('DELETE', 'inbox/token', token),
+    testInbox: () => request<{ id: string }>('POST', 'inbox/test', token),
+    resolveInbox: (id: string, status: 'done' | 'dismissed', groupId?: string, expenseId?: string) =>
+      request<{ ok: true }>('POST', `inbox/${id}/resolve`, token, { status, groupId, expenseId }),
     sync: (id: string, since: number, changes: Change[]) =>
       request<{ cursor: number; more: boolean; changes: Change[] }>('POST', `groups/${id}/sync`, token, { since, changes }),
   };

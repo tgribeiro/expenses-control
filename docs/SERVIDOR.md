@@ -75,7 +75,28 @@ Si te basta con usarla en casa, en `docker-compose.yml` cambia `"127.0.0.1:8080:
 
 En la versión de prueba: **⚙️ Ajustes → Copiar copia al portapapeles**. En tu servidor: **⚙️ Ajustes → Pegar una copia** → pegar → **Revisar copia** → **Importar**. Los espacios se añaden y se sincronizan.
 
-## 4. Mantenimiento
+## 4. Carga automática de pagos con Google Wallet
+
+Cada vez que pagas con Google Wallet, Android muestra una notificación. **MacroDroid** (app gratuita) la reenvía a tu servidor y aparece en la app en 📥 **Pagos por confirmar**. Desde ahí eliges a qué espacio va, si se reparte o es solo tuya, y la guardas.
+
+1. En la app: **⚙️ Ajustes → Carga automática desde Google Wallet → Generar clave**. Cópiala: no se vuelve a mostrar.
+2. En el celular, instala **MacroDroid** y dale permiso de *Acceso a notificaciones*.
+3. Deja **Tailscale** como *VPN siempre activa* (Ajustes de Android → Red → VPN → Tailscale → Siempre activa), para que el aviso llegue aunque estés fuera de casa.
+4. En MacroDroid crea una macro:
+   - **Disparador**: *Notificación recibida* → aplicación **Google Wallet**.
+   - **Acción**: *Petición HTTP* → `POST` a `https://servidor.tu-red.ts.net/api/inbox`.
+     - Cabecera `Authorization` con el valor `Bearer TU_CLAVE`.
+     - Cuerpo *Parámetros de formulario*: `title` = `{not_title}`, `text` = `{notification}`, `app` = `{not_app_name}`.
+5. Toca **Enviar aviso de prueba** en Ajustes para comprobar la bandeja, y luego haz un pago real.
+
+Detalles:
+- La app reconoce el monto (Gs., ₲, PYG, US$…), el comercio y los últimos 4 dígitos de la tarjeta. Si algo no se reconoce, el aviso llega igual para completarlo a mano.
+- La categoría se sugiere a partir de tus compras anteriores en el mismo comercio y, si no hay, por palabras clave (supermercado, farmacia, combustible…).
+- Los avisos son **solo tuyos**: nadie del grupo ve tu bandeja.
+- Si Android repite la notificación, el servidor ignora el duplicado durante 10 minutos.
+- Si generas una clave nueva, la anterior deja de funcionar. *Desactivar* corta la carga automática.
+
+## 5. Mantenimiento
 
 | Tarea | Comando (desde la carpeta `expenses-control`) |
 |---|---|

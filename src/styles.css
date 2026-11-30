@@ -213,3 +213,10 @@ button.armed { background: var(--bad); color: #fff; border-color: var(--bad); }
 .code-box { font: 600 26px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; text-align: center; padding: 12px; border: 1px dashed var(--border); border-radius: 10px; user-select: all; }
 textarea { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; width: 100%; margin: 8px 0; }
 details summary { cursor: pointer; padding: 6px 0; }
+.inbox-btn { position: relative; font-size: 16px; }
+.inbox-btn .count { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; }
+.inbox-card .raw { word-break: break-word; margin-bottom: 8px; }
+.code-box.small { font-size: 13px; letter-spacing: 0; word-break: break-all; text-align: left; }
+.steps { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+.code-box.small { display: block; width: 100%; box-sizing: border-box; margin: 4px 0; }
