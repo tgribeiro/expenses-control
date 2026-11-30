@@ -3,9 +3,12 @@ services:
     build: .
     container_name: gastos-compartidos
     restart: unless-stopped
-    # Solo accesible desde el propio servidor. Para los celulares usa Tailscale
-    # (ver docs/SERVIDOR.md). Para abrirlo a tu red local cambia a "8080:8080".
+    # Dirección y puerto en el servidor. Se cambian en un archivo .env junto a este
+    # (ver .env.example) sin tocar este archivo:
+    #   GASTOS_BIND=127.0.0.1  → solo el propio servidor (usar con Tailscale)
+    #   GASTOS_BIND=0.0.0.0    → también desde tu Wi-Fi
+    #   GASTOS_PORT=8080       → cámbialo si ese puerto ya está ocupado
     ports:
-      - "127.0.0.1:8080:8080"
+      - "${GASTOS_BIND:-127.0.0.1}:${GASTOS_PORT:-8080}:8080"
     volumes:
       - ./data:/data

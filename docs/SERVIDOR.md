@@ -25,7 +25,7 @@ cd expenses-control
 docker compose up -d --build
 ```
 
-La app queda escuchando **solo en el propio servidor** (`127.0.0.1:8080`). Comprueba que responde:
+La app queda escuchando **solo en el propio servidor** (`127.0.0.1:8080`). Si el puerto 8080 ya está ocupado por otro programa, copia `.env.example` como `.env`, cambia `GASTOS_PORT` (por ejemplo a `8090`) y vuelve a ejecutar `docker compose up -d`. Comprueba que responde:
 
 ```bash
 curl http://127.0.0.1:8080/api/health
@@ -59,7 +59,7 @@ En cada celular:
 
 ### Opción B: solo dentro de tu Wi-Fi
 
-Si te basta con usarla en casa, en `docker-compose.yml` cambia `"127.0.0.1:8080:8080"` por `"8080:8080"` y ejecuta `docker compose up -d`. Luego entra desde el celular a `http://IP-DEL-SERVIDOR:8080` (la IP la ves con `hostname -I`). Fuera de casa no funcionará, y la conexión no va cifrada.
+Si te basta con usarla en casa, crea un archivo `.env` junto a `docker-compose.yml` con `GASTOS_BIND=0.0.0.0` (ver `.env.example`) y ejecuta `docker compose up -d`. Luego entra desde el celular a `http://IP-DEL-SERVIDOR:8080` (la IP la ves con `hostname -I`). Fuera de casa no funcionará, y la conexión no va cifrada.
 
 > No recomendamos exponerla directamente a internet abriendo puertos en el router. Si algún día lo necesitas, ponla detrás de un proxy con HTTPS (por ejemplo Caddy) y usa contraseñas largas.
 
