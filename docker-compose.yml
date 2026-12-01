@@ -1,0 +1,14 @@
+services:
+  gastos:
+    build: .
+    container_name: gastos-compartidos
+    restart: unless-stopped
+    # Dirección y puerto en el servidor. Se cambian en un archivo .env junto a este
+    # (ver .env.example) sin tocar este archivo:
+    #   GASTOS_BIND=127.0.0.1  → solo el propio servidor (usar con Tailscale)
+    #   GASTOS_BIND=0.0.0.0    → también desde tu Wi-Fi
+    #   GASTOS_PORT=8080       → cámbialo si ese puerto ya está ocupado
+    ports:
+      - "${GASTOS_BIND:-127.0.0.1}:${GASTOS_PORT:-8080}:8080"
+    volumes:
+      - ./data:/data

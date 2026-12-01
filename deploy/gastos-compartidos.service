@@ -1,0 +1,22 @@
+# Servicio systemd (alternativa a Docker). Ver docs/SERVIDOR.md.
+[Unit]
+Description=Gastos Compartidos
+After=network.target
+
+[Service]
+Type=simple
+User=gastos
+WorkingDirectory=/opt/gastos-compartidos
+Environment=PORT=8080
+Environment=HOST=127.0.0.1
+Environment=DATA_DIR=/var/lib/gastos-compartidos
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning dist-server/index.js
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/gastos-compartidos
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
