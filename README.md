@@ -11,6 +11,7 @@ Aplicación web para controlar gastos compartidos (pareja, casa, familia, viajes
 - **Saldos** y liquidación con el mínimo número de pagos (incluye cuotas y cobros).
 - **Optimizar**: recomendaciones explicables con ahorro estimado (presupuestos, categorías que crecen, gastos hormiga, suscripciones…).
 - **Espacios personales y compartidos**: los personales no tienen repartos ni saldos.
+- **Mi parte**: lo que te corresponde a ti sumando todos tus espacios (por espacio, por categoría y saldo total), separado por moneda.
 - **Servidor propio con sincronización**: cada persona entra con su cuenta desde su celular y registra sus gastos; acceso solo con código de invitación; funciona sin conexión y sincroniza al volver.
 - **Carga automática de pagos** con Google Wallet (Android + MacroDroid): cada pago llega a una bandeja para confirmarlo con categoría sugerida.
 - Exportación CSV / copia de seguridad JSON. Sin servidor, funciona igual guardando los datos en el navegador.

@@ -172,7 +172,7 @@ La misma app funciona en dos modos, que se detectan solos al abrirla:
 | **1.1** ✅ | Deudas y préstamos en conjunto, cobro de alquileres, ingresos y balance neto, guaraníes. |
 | **2 – Colaboración** ✅ | Servidor propio, cuentas, invitaciones, espacios personales y compartidos, sincronización con soporte sin conexión, personas archivables. |
 | **2.1** ✅ | Carga automática de pagos desde notificaciones de Google Wallet: bandeja personal por confirmar, lectura de monto/comercio/tarjeta, categoría sugerida por historial y palabras clave, antiduplicados. |
-| 2.2 | Historial de cambios ("quién editó qué"), vista "Mi parte" que sume lo mío de todos los espacios, notificaciones. |
+| 2.2 | Vista "Mi parte" que suma lo mío de todos los espacios ✅. Pendiente: historial de cambios ("quién editó qué"), notificaciones. |
 | 3 – Automatización | Importar extractos bancarios (CSV/Open Banking), categorización automática por reglas/comercio, OCR de tickets. |
 | 4 – Optimización avanzada | Metas de ahorro, detección de suscripciones duplicadas, comparador de tarifas, informe mensual automático, multi-moneda con tipos de cambio. |
 

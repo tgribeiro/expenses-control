@@ -5,6 +5,7 @@ import { Debts } from './components/Debts';
 import { Expenses } from './components/Expenses';
 import { InboxButton, InboxModal, useInbox } from './components/Inbox';
 import { Insights } from './components/Insights';
+import { MyPart } from './components/MyPart';
 import { Onboarding } from './components/Onboarding';
 import { Rentals } from './components/Rentals';
 import { Settings } from './components/Settings';
@@ -17,6 +18,7 @@ import { useSync } from './sync/SyncContext';
 
 const TABS = [
   { id: 'summary', label: 'Resumen', icon: '📊' },
+  { id: 'mine', label: 'Mi parte', icon: '🙋' },
   { id: 'expenses', label: 'Gastos', icon: '🧾' },
   { id: 'debts', label: 'Deudas', icon: '💳' },
   { id: 'rentals', label: 'Alquiler', icon: '🏘️' },
@@ -48,7 +50,14 @@ export default function App() {
 
   const personal = state.groups.filter((g) => isPersonal(g));
   const shared = state.groups.filter((g) => !isPersonal(g));
-  const visibleTab = tab === 'balances' && isPersonal(group) ? 'summary' : tab;
+  // "Mi parte" solo tiene sentido con más de un espacio.
+  const hasMine = state.groups.length > 1;
+  const hidden = (t: Tab) => (t === 'balances' && isPersonal(group)) || (t === 'mine' && !hasMine);
+  const visibleTab = hidden(tab) ? 'summary' : tab;
+  const openGroup = (id: string) => {
+    dispatch({ type: 'selectGroup', id });
+    setTab('summary');
+  };
 
   return (
     <div className="app">
@@ -85,7 +94,7 @@ export default function App() {
         <button className={`icon-btn ${tab === 'settings' ? 'active' : ''}`} aria-label="Ajustes" onClick={() => setTab(tab === 'settings' ? 'summary' : 'settings')}>⚙️</button>
       </header>
 
-      {sync && !isPersonal(group) && <WhoAmIBanner group={group} />}
+      {sync && !isPersonal(group) && visibleTab !== 'mine' && <WhoAmIBanner group={group} />}
 
       {visibleTab !== 'settings' && (
         <div className="month-nav">
@@ -100,6 +109,7 @@ export default function App() {
 
       <main className="content">
         {visibleTab === 'summary' && <Summary group={group} month={month} />}
+        {visibleTab === 'mine' && <MyPart month={month} onOpenGroup={openGroup} />}
         {visibleTab === 'expenses' && <Expenses group={group} month={month} />}
         {visibleTab === 'debts' && <Debts group={group} month={month} />}
         {visibleTab === 'rentals' && <Rentals group={group} month={month} />}
@@ -109,7 +119,7 @@ export default function App() {
       </main>
 
       <nav className="tabs">
-        {TABS.filter((t) => !(t.id === 'balances' && isPersonal(group))).map((t) => (
+        {TABS.filter((t) => !hidden(t.id)).map((t) => (
           <button key={t.id} className={visibleTab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
             <span>{t.icon}</span>
             {t.label}

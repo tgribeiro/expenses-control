@@ -104,7 +104,7 @@ function compact(cents: number, _currency: string): string {
   return new Intl.NumberFormat('es', { notation: 'compact', maximumFractionDigits: 1 }).format(cents / 100);
 }
 
-function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'good' | 'bad' }) {
+export function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'good' | 'bad' }) {
   return (
     <div className="kpi card">
       <div className="muted small-text">{label}</div>
