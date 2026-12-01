@@ -50,17 +50,35 @@ export interface Expense {
 }
 
 /**
- * Deuda o préstamo asumido en conjunto.
- * - owe: el grupo debe dinero (préstamo bancario, compra financiada...). Las cuotas pagadas son gastos.
- * - lent: el grupo prestó dinero a un tercero. Lo que devuelve son ingresos.
+ * Cómo se calculan las cuotas:
+ * - frances: cuota constante; al principio se pagan más intereses que capital.
+ * - aleman: capital constante en cada cuota; la cuota baja con el tiempo.
+ * - americano: cada mes solo intereses; el capital se devuelve en la última cuota.
+ * - manual: se indica el total a pagar (intereses incluidos) y se divide en cuotas iguales.
+ */
+export type AmortizationSystem = 'frances' | 'aleman' | 'americano' | 'manual';
+
+export type LenderType = 'banco' | 'financiera' | 'cooperativa' | 'tarjeta' | 'comercio' | 'persona' | 'otro';
+
+/**
+ * Deuda o préstamo. Si está en un espacio personal es solo mía; en uno compartido, del grupo.
+ * - owe: se debe dinero (préstamo bancario, compra financiada...). Las cuotas pagadas son gastos.
+ * - lent: se prestó dinero a un tercero. Lo que devuelve son ingresos.
  */
 export interface Debt {
   id: ID;
   name: string;
   direction: 'owe' | 'lent';
-  /** Banco, persona o comercio. */
+  /** Entidad: banco, financiera, persona o comercio. */
   counterparty: string;
-  /** Total a pagar/cobrar, intereses incluidos. */
+  lenderType?: LenderType;
+  /** Ausente en datos antiguos = 'manual'. */
+  system?: AmortizationSystem;
+  /** Capital prestado (sistemas con interés). */
+  principalCents?: number;
+  /** Tasa nominal anual en % (TNA), p. ej. 18.5. */
+  annualRatePct?: number;
+  /** Total a pagar/cobrar, intereses incluidos. En los sistemas con interés se calcula a partir del cronograma. */
   totalCents: number;
   /** Nº de cuotas (1 = pago único). */
   installments: number;

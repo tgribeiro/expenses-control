@@ -6,7 +6,7 @@ Aplicación web para controlar gastos compartidos (pareja, casa, familia, viajes
 - **Gastos fijos** mensuales que se copian al mes siguiente con un clic.
 - **Resumen mensual**: total, proyección a fin de mes, comparación con el mes anterior y la media, desglose por categoría y persona, evolución de 6 meses.
 - **Presupuestos** por categoría con avisos.
-- **Deudas y préstamos** en conjunto: lo que debemos (cuotas, vencimientos, atrasos) y lo que nos deben.
+- **Deudas y préstamos** personales (solo las ves tú) o grupales (las ve todo el espacio): sistema francés, alemán o americano con tasa anual (TNA), entidad, cronograma de cuotas, vencimientos y atrasos. "Mi parte" junta tus deudas personales y tu parte de las grupales.
 - **Alquiler**: cobro mensual de propiedades compartidas, meses atrasados y reparto entre propietarios.
 - **Saldos** y liquidación con el mínimo número de pagos (incluye cuotas y cobros).
 - **Optimizar**: recomendaciones explicables con ahorro estimado (presupuestos, categorías que crecen, gastos hormiga, suscripciones…).

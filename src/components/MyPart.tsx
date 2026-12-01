@@ -1,11 +1,83 @@
 import { useContext } from 'react';
-import { myMonth } from '../domain/mine';
+import { LENDER_LABELS } from '../domain/finance';
+import { myDebts, myMonth, type MyDebt } from '../domain/mine';
 import { formatMoney } from '../domain/money';
+import { todayISO } from '../domain/monthly';
 import { isPersonal } from '../domain/types';
 import { useStore } from '../store';
 import { useSync } from '../sync/SyncContext';
-import { MeContext } from './common';
+import { MeContext, shortDate } from './common';
 import { Kpi } from './Summary';
+
+/** Deudas sin saldar: las personales enteras y, de las grupales, solo mi parte. */
+function MyDebts({ onOpenGroup }: { onOpenGroup: (groupId: string) => void }) {
+  const { state } = useStore();
+  const memberIdFor = useContext(MeContext);
+  const all = myDebts(state.groups, memberIdFor, todayISO());
+  if (all.length === 0) return null;
+  const owe = all.filter((d) => d.debt.direction === 'owe');
+  const lent = all.filter((d) => d.debt.direction === 'lent');
+  const currencies = [...new Set(all.map((d) => d.currency))];
+
+  const table = (list: MyDebt[], title: string) =>
+    list.length > 0 && (
+      <>
+        <h4 className="section-title">{title}</h4>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr><th>Deuda</th><th>Mi próxima cuota</th><th>Me falta</th></tr>
+            </thead>
+            <tbody>
+              {list.map((d) => {
+                const fmt = (c: number) => formatMoney(c, d.currency);
+                return (
+                  <tr key={d.debt.id} className="clickable" onClick={() => onOpenGroup(d.groupId)} title="Abrir este espacio">
+                    <td>
+                      {d.debt.name}
+                      <div className="muted small-text">
+                        {d.personal ? '👤 Personal' : `👥 ${d.groupName} · mi parte ${Math.round(d.share * 100)}%`}
+                        {d.debt.counterparty && ` · ${d.debt.lenderType ? LENDER_LABELS[d.debt.lenderType].split(' ')[0] + ' ' : ''}${d.debt.counterparty}`}
+                      </div>
+                    </td>
+                    <td>
+                      {fmt(d.myNext)}
+                      <div className={`small-text ${d.myOverdue > 0 ? 'bad' : 'muted'}`}>
+                        {d.myOverdue > 0 ? `atrasado ${fmt(d.myOverdue)}` : d.status.nextDueDate ? shortDate(d.status.nextDueDate) : ''}
+                      </div>
+                    </td>
+                    <td>{fmt(d.myRemaining)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </>
+    );
+
+  return (
+    <div className="card">
+      <h3>💳 Mis deudas</h3>
+      <div className="kpis">
+        {currencies.map((c) => {
+          const fmt = (x: number) => formatMoney(x, c);
+          const o = owe.filter((d) => d.currency === c);
+          const l = lent.filter((d) => d.currency === c);
+          return (
+            <div className="stack" key={c} style={{ display: 'contents' }}>
+              {o.length > 0 && <Kpi label={`Debo en total${currencies.length > 1 ? ` (${c})` : ''}`} value={fmt(o.reduce((a, d) => a + d.myRemaining, 0))} sub={`personales ${fmt(o.filter((d) => d.personal).reduce((a, d) => a + d.myRemaining, 0))} · grupales ${fmt(o.filter((d) => !d.personal).reduce((a, d) => a + d.myRemaining, 0))}`} tone="bad" />}
+              {l.length > 0 && <Kpi label={`Me deben${currencies.length > 1 ? ` (${c})` : ''}`} value={fmt(l.reduce((a, d) => a + d.myRemaining, 0))} sub="préstamos dados" tone="good" />}
+            </div>
+          );
+        })}
+      </div>
+      {table(owe.filter((d) => d.personal), '👤 Personales (solo las ves tú)')}
+      {table(owe.filter((d) => !d.personal), '👥 Grupales (mi parte)')}
+      {table(lent, '🤝 Préstamos que di')}
+    </div>
+  );
+}
 
 /** "Mi parte": lo mío en todos los espacios, personales y compartidos. */
 export function MyPart({ month, onOpenGroup }: { month: string; onOpenGroup: (groupId: string) => void }) {
@@ -94,6 +166,8 @@ export function MyPart({ month, onOpenGroup }: { month: string; onOpenGroup: (gr
           </div>
         );
       })}
+
+      <MyDebts onOpenGroup={onOpenGroup} />
 
       {unknown.length > 0 && (
         <div className="card">

@@ -1,6 +1,6 @@
 import { sum } from './money';
 import { monthOf, shiftMonth, type MonthKey } from './monthly';
-import type { Debt, Group, Rental } from './types';
+import type { AmortizationSystem, Debt, Group, LenderType, Rental } from './types';
 
 /** Suma `n` meses a una fecha conservando el día (acotado al último día del mes). */
 export function addMonths(date: string, n: number): string {
@@ -10,10 +10,96 @@ export function addMonths(date: string, n: number): string {
   return `${month}-${String(Math.min(Number(date.slice(8, 10)), last)).padStart(2, '0')}`;
 }
 
-/** Importe de cada cuota; la última absorbe el redondeo. */
-export function installmentAmount(debt: Pick<Debt, 'totalCents' | 'installments'>, unit = 1): number {
-  const n = Math.max(1, debt.installments);
-  return Math.ceil(debt.totalCents / n / unit) * unit;
+export const SYSTEM_LABELS: Record<AmortizationSystem, string> = {
+  frances: 'Francés (cuota fija)',
+  aleman: 'Alemán (capital fijo, cuota decreciente)',
+  americano: 'Americano (solo intereses, capital al final)',
+  manual: 'Sin cálculo (total fijo en cuotas iguales)',
+};
+
+export const LENDER_LABELS: Record<LenderType, string> = {
+  banco: '🏦 Banco',
+  financiera: '🏢 Financiera',
+  cooperativa: '🤝 Cooperativa',
+  tarjeta: '💳 Tarjeta de crédito',
+  comercio: '🛒 Comercio',
+  persona: '🙋 Persona',
+  otro: '📄 Otro',
+};
+
+export const debtSystem = (d: Pick<Debt, 'system'>): AmortizationSystem => d.system ?? 'manual';
+export const hasInterest = (d: Pick<Debt, 'system'>) => debtSystem(d) !== 'manual';
+
+type ScheduleInput = Pick<Debt, 'totalCents' | 'installments' | 'firstDueDate' | 'system' | 'principalCents' | 'annualRatePct'>;
+
+export interface ScheduleRow {
+  /** Nº de cuota, desde 1. */
+  n: number;
+  date: string;
+  paymentCents: number;
+  interestCents: number;
+  principalCents: number;
+  /** Capital pendiente después de esta cuota. */
+  balanceCents: number;
+}
+
+const roundTo = (x: number, unit: number) => Math.round(x / unit) * unit;
+
+/**
+ * Cronograma de cuotas. Los importes se redondean a la unidad de la moneda
+ * (en guaraníes, sin decimales) y la última cuota absorbe el redondeo.
+ */
+export function debtSchedule(debt: ScheduleInput, unit = 1): ScheduleRow[] {
+  const n = Math.max(1, Math.floor(debt.installments) || 1);
+  const date = (k: number) => addMonths(debt.firstDueDate, k);
+  const system = debtSystem(debt);
+  const rows: ScheduleRow[] = [];
+
+  if (system === 'manual') {
+    const total = Math.max(0, debt.totalCents);
+    const inst = Math.ceil(total / n / unit) * unit;
+    let left = total;
+    for (let k = 0; k < n; k++) {
+      const pay = k === n - 1 ? left : Math.min(inst, left);
+      left -= pay;
+      rows.push({ n: k + 1, date: date(k), paymentCents: pay, interestCents: 0, principalCents: pay, balanceCents: left });
+    }
+    return rows;
+  }
+
+  const P = Math.max(0, debt.principalCents ?? 0);
+  const i = Math.max(0, debt.annualRatePct ?? 0) / 100 / 12;
+  const french = i > 0 ? (P * i) / (1 - (1 + i) ** -n) : P / n;
+  const germanPrincipal = roundTo(P / n, unit);
+  let balance = P;
+  for (let k = 0; k < n; k++) {
+    const last = k === n - 1;
+    const interest = roundTo(balance * i, unit);
+    let principal: number;
+    if (last) principal = balance;
+    else if (system === 'frances') principal = Math.min(balance, Math.max(0, roundTo(french, unit) - interest));
+    else if (system === 'aleman') principal = Math.min(balance, germanPrincipal);
+    else principal = 0; // americano
+    balance -= principal;
+    rows.push({ n: k + 1, date: date(k), paymentCents: principal + interest, interestCents: interest, principalCents: principal, balanceCents: balance });
+  }
+  return rows;
+}
+
+export function scheduleTotals(rows: ScheduleRow[]) {
+  return {
+    totalCents: sum(rows.map((r) => r.paymentCents)),
+    interestCents: sum(rows.map((r) => r.interestCents)),
+    principalCents: sum(rows.map((r) => r.principalCents)),
+  };
+}
+
+/** Total a pagar según el cronograma (intereses incluidos). */
+export const debtTotal = (debt: ScheduleInput, unit = 1) => scheduleTotals(debtSchedule(debt, unit)).totalCents;
+
+/** Importe de la primera cuota (en el sistema francés y en el manual, la de todas salvo la última). */
+export function installmentAmount(debt: Pick<Debt, 'totalCents' | 'installments'> & Partial<ScheduleInput>, unit = 1): number {
+  return debtSchedule({ firstDueDate: '2000-01-01', ...debt }, unit)[0]?.paymentCents ?? 0;
 }
 
 export interface DebtPayment {
@@ -36,9 +122,16 @@ export function debtPayments(group: Group, debt: Debt): DebtPayment[] {
 }
 
 export interface DebtStatus {
+  /** Total según el cronograma (intereses incluidos). */
+  totalCents: number;
+  /** Intereses de todo el préstamo (0 si no se calculan). */
+  interestCents: number;
   /** Pagado (owe) o cobrado (lent) hasta ahora. */
   doneCents: number;
   remainingCents: number;
+  /** Capital que queda por devolver tras las cuotas cubiertas. */
+  remainingPrincipalCents: number;
+  /** Importe de la próxima cuota pendiente (o de la última, si está saldada). */
   installmentCents: number;
   /** Cuotas completas cubiertas. */
   installmentsDone: number;
@@ -52,25 +145,33 @@ export interface DebtStatus {
 }
 
 export function debtStatus(group: Group, debt: Debt, today: string, unit = 1): DebtStatus {
+  const rows = debtSchedule(debt, unit);
+  const { totalCents, interestCents } = scheduleTotals(rows);
   const movements = debtPayments(group, debt).filter((p) => p.kind !== 'desembolso');
-  const doneCents = Math.min(debt.totalCents, sum(movements.map((p) => p.amountCents)));
-  const inst = installmentAmount(debt, unit);
-  const installmentsDone = Math.min(debt.installments, Math.floor(doneCents / inst + 1e-9));
-  const finished = doneCents >= debt.totalCents;
-  let dueSoFar = 0;
-  for (let k = 0; k < debt.installments; k++) if (addMonths(debt.firstDueDate, k) < today) dueSoFar++; // vence hoy ≠ vencida
-  const expectedCents = Math.min(debt.totalCents, dueSoFar * inst);
+  const doneCents = Math.min(totalCents, sum(movements.map((p) => p.amountCents)));
+  // Acumulado del cronograma: cuántas cuotas completas cubre lo pagado.
+  const cumulative: number[] = [];
+  let acc = 0;
+  for (const r of rows) cumulative.push((acc += r.paymentCents));
+  const installmentsDone = cumulative.filter((c) => c <= doneCents).length;
+  const finished = doneCents >= totalCents;
+  const dueSoFar = rows.filter((r) => r.date < today).length; // vence hoy ≠ vencida
+  const expectedCents = dueSoFar > 0 ? cumulative[dueSoFar - 1] : 0;
   const overdueCents = finished ? 0 : Math.max(0, expectedCents - doneCents);
+  const startBalance = rows.length ? rows[0].balanceCents + rows[0].principalCents : 0;
   return {
+    totalCents,
+    interestCents,
     doneCents,
-    remainingCents: debt.totalCents - doneCents,
-    installmentCents: inst,
+    remainingCents: totalCents - doneCents,
+    remainingPrincipalCents: installmentsDone > 0 ? rows[installmentsDone - 1].balanceCents : startBalance,
+    installmentCents: rows[Math.min(installmentsDone, rows.length - 1)]?.paymentCents ?? 0,
     installmentsDone,
     overdueInstallments: finished ? 0 : Math.max(0, dueSoFar - installmentsDone),
     overdueCents,
-    nextDueDate: finished ? null : addMonths(debt.firstDueDate, installmentsDone),
+    nextDueDate: finished ? null : (rows[installmentsDone]?.date ?? null),
     finished,
-    progress: debt.totalCents > 0 ? doneCents / debt.totalCents : 0,
+    progress: totalCents > 0 ? doneCents / totalCents : 0,
   };
 }
 
@@ -79,7 +180,7 @@ export function debtDueInMonth(group: Group, month: MonthKey, unit = 1): number 
   let total = 0;
   for (const d of group.debts) {
     if (d.direction !== 'owe') continue;
-    for (let k = 0; k < d.installments; k++) if (monthOf(addMonths(d.firstDueDate, k)) === month) total += installmentAmount(d, unit);
+    for (const r of debtSchedule(d, unit)) if (monthOf(r.date) === month) total += r.paymentCents;
   }
   return total;
 }

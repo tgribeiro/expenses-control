@@ -1,8 +1,67 @@
 import { computeBalances } from './balances';
+import { debtStatus, type DebtStatus } from './finance';
 import { currencyUnit } from './money';
 import { incomesInMonth, shiftMonth, spendingInMonth, type MonthKey } from './monthly';
 import { computeShares } from './split';
-import { isPersonal, type Group, type ID } from './types';
+import { isPersonal, type Debt, type Group, type ID } from './types';
+
+export interface MyDebt {
+  groupId: ID;
+  groupName: string;
+  currency: string;
+  personal: boolean;
+  debt: Debt;
+  status: DebtStatus;
+  /** Parte que me toca (1 en personales). */
+  share: number;
+  myRemaining: number;
+  myNext: number;
+  myOverdue: number;
+}
+
+/**
+ * Deudas y préstamos sin saldar de todos mis espacios. En los personales cuentan enteros;
+ * en los compartidos, solo mi parte según el reparto de cada deuda.
+ */
+export function myDebts(groups: Group[], meFor: (groupId: ID) => ID | undefined, today: string): MyDebt[] {
+  const out: MyDebt[] = [];
+  for (const g of groups) {
+    const me = resolveMe(g, meFor(g.id));
+    if (!me) continue;
+    const unit = currencyUnit(g.currency);
+    const personal = isPersonal(g);
+    for (const debt of g.debts) {
+      const status = debtStatus(g, debt, today, unit);
+      if (status.finished) continue;
+      let share = 1;
+      if (!personal) {
+        const base = debt.totalCents > 0 ? debt.totalCents : status.totalCents;
+        let mine = 0;
+        try {
+          mine = computeShares({ amountCents: base, splitMode: debt.splitMode, splits: debt.splits }, unit)[me] ?? 0;
+        } catch {
+          mine = 0;
+        }
+        share = base > 0 ? mine / base : 0;
+        if (share === 0) continue;
+      }
+      const part = (c: number) => Math.round((c * share) / unit) * unit;
+      out.push({
+        groupId: g.id,
+        groupName: g.name,
+        currency: g.currency,
+        personal,
+        debt,
+        status,
+        share,
+        myRemaining: part(status.remainingCents),
+        myNext: part(status.installmentCents),
+        myOverdue: part(status.overdueCents),
+      });
+    }
+  }
+  return out.sort((a, b) => (a.status.nextDueDate ?? '9999').localeCompare(b.status.nextDueDate ?? '9999'));
+}
 
 /**
  * "Mi parte": lo que me corresponde a mí sumando todos mis espacios.

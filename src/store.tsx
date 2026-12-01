@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { uid } from './domain/money';
 import { monthOf, shiftMonth, todayISO } from './domain/monthly';
-import { installmentAmount } from './domain/finance';
+import { debtTotal, installmentAmount } from './domain/finance';
 import type { SyncEngine } from './sync/engine';
 import { currencyUnit } from './domain/money';
 import { memberHasActivity, type AppState, type Category, type Debt, type Expense, type Group, type GroupKind, type ID, type Income, type Member, type Rental, type Settlement } from './domain/types';
@@ -321,16 +321,24 @@ export function demoState(today = todayISO()): AppState {
     incomes.push({ id: uid(), description: `Alquiler ${rental.name}`, amountCents: rental.rentCents, date: day(month, 5), receivedBy: ana.id, splitMode: 'equal', splits: all, rentalId: rental.id, period: month });
   }
 
-  // Deuda: préstamo del auto en 24 cuotas, entre los tres.
+  // Deuda: préstamo bancario del auto, sistema francés al 18% anual en 24 cuotas, entre los tres.
   const unit = currencyUnit('PYG');
+  const carLoanBase = {
+    system: 'frances' as const,
+    principalCents: gs(30_000_000),
+    annualRatePct: 18,
+    installments: 24,
+    firstDueDate: day(shiftMonth(cur, -6), 10),
+    totalCents: 0,
+  };
   const carLoan: Debt = {
     id: uid(),
     name: 'Préstamo del auto',
     direction: 'owe',
     counterparty: 'Banco',
-    totalCents: gs(36_000_000),
-    installments: 24,
-    firstDueDate: day(shiftMonth(cur, -6), 10),
+    lenderType: 'banco',
+    ...carLoanBase,
+    totalCents: debtTotal(carLoanBase, unit),
     splitMode: 'equal',
     splits: all,
   };

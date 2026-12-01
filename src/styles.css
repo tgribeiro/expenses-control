@@ -172,6 +172,12 @@ legend { color: var(--muted); font-size: 13px; padding: 0 4px; }
 .card.debt.overdue { border-color: var(--bad); }
 .debt-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; font-size: 14px; }
 .debt-facts div { display: flex; flex-direction: column; }
+.debt-preview { padding: 12px; margin: 4px 0 12px; }
+.debt-preview .debt-facts { margin-top: 0; margin-bottom: 6px; }
+.schedule-wrap { max-height: 320px; overflow: auto; margin-top: 8px; }
+.schedule-wrap .table { font-size: 13px; }
+.schedule-wrap td, .schedule-wrap th { white-space: nowrap; }
+.schedule-wrap tr.bad td { color: var(--bad); }
 .rent-history { display: flex; gap: 6px; margin: 12px 0; }
 .rent-chip { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); padding: 6px 0; border-radius: 8px; border: 1px solid transparent; }
 .rent-chip.current { border-color: var(--border); background: var(--bg); color: var(--text); font-weight: 600; }
