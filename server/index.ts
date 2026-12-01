@@ -100,6 +100,11 @@ function validateCredentials(body: Record<string, unknown>) {
 
 // Límite de intentos de login por IP: 10 cada 15 minutos.
 const attempts = new Map<string, { n: number; reset: number }>();
+// Limpia periódicamente las IPs cuyo plazo ya venció para que el mapa no crezca sin límite.
+setInterval(() => {
+  const t = Date.now();
+  for (const [ip, a] of attempts) if (a.reset < t) attempts.delete(ip);
+}, 15 * 60_000).unref();
 function checkRate(ip: string): void {
   const t = Date.now();
   const a = attempts.get(ip);
